@@ -267,6 +267,8 @@ public partial class BreezeWindow : ChildWindow
     private double _viewportLeadingBlankSlots;
     private double _viewportTrailingBlankSlots;
     private double? _pinnedZoomAnchorFraction;
+    private int _visibleBarsWidthDigitCount = -1;
+    private int _performanceBarsWidthDigitCount = -1;
     private DateTime? _cursorDate;
     private bool _cursorPinned;
     private bool _horizontalDragCursorActive;
@@ -5168,8 +5170,7 @@ public partial class BreezeWindow : ChildWindow
 
         if (_cursorPinned && _cursorDate.HasValue)
         {
-            int anchorIndex = Enumerable.Range(0, pointCount)
-                .MinBy(index => Math.Abs((_viewportMaster.Points[index].Date - _cursorDate.Value).Ticks));
+            int anchorIndex = FindNearestViewportIndex(_cursorDate.Value);
             double pinnedAnchorFraction = _pinnedZoomAnchorFraction ??
                 CapturePinnedZoomAnchorFraction(anchorIndex, currentStart, currentRealCount);
             _pinnedZoomAnchorFraction = pinnedAnchorFraction;
@@ -5198,8 +5199,7 @@ public partial class BreezeWindow : ChildWindow
         double anchorFraction = 0.5;
         if (_cursorDate.HasValue && currentEnd > currentStart)
         {
-            int anchorIndex = Enumerable.Range(currentStart, currentEnd - currentStart + 1)
-                .MinBy(index => Math.Abs((_viewportMaster.Points[index].Date - _cursorDate.Value).Ticks));
+            int anchorIndex = FindNearestViewportIndex(_cursorDate.Value, currentStart, currentEnd);
             anchorFraction = Math.Clamp((anchorIndex - currentStart) / (double)(currentEnd - currentStart), 0.0, 1.0);
         }
         int maximumStart = Math.Max(0, pointCount - newCount);
@@ -5315,8 +5315,7 @@ public partial class BreezeWindow : ChildWindow
             int pointCount = _viewportMaster.Points.Count;
             int start = Math.Clamp((int)Math.Round(HistorySlider.Value), 0, pointCount - 1);
             int realCount = GetViewportEndIndex(start, pointCount) - start + 1;
-            int anchor = Enumerable.Range(0, pointCount)
-                .MinBy(index => Math.Abs((_viewportMaster.Points[index].Date - _cursorDate.Value).Ticks));
+            int anchor = FindNearestViewportIndex(_cursorDate.Value);
             _pinnedZoomAnchorFraction = CapturePinnedZoomAnchorFraction(anchor, start, realCount);
         }
         else if (!pinned)
@@ -5423,6 +5422,36 @@ public partial class BreezeWindow : ChildWindow
         return Math.Clamp(endIndex, startIndex, Math.Max(startIndex, pointCount - 1));
     }
 
+    private int FindNearestViewportIndex(DateTime date, int minimumIndex = 0, int? maximumIndex = null)
+    {
+        if (_viewportMaster is null || _viewportMaster.Points.Count == 0)
+            return 0;
+        IReadOnlyList<BreadthPoint> points = _viewportMaster.Points;
+        int minimum = Math.Clamp(minimumIndex, 0, points.Count - 1);
+        int maximum = Math.Clamp(maximumIndex ?? (points.Count - 1), minimum, points.Count - 1);
+        int low = minimum;
+        int high = maximum;
+        while (low <= high)
+        {
+            int middle = low + (high - low) / 2;
+            DateTime candidate = points[middle].Date;
+            if (candidate == date)
+                return middle;
+            if (candidate < date)
+                low = middle + 1;
+            else
+                high = middle - 1;
+        }
+        if (low <= minimum)
+            return minimum;
+        if (low > maximum)
+            return maximum;
+        return Math.Abs((points[low - 1].Date - date).Ticks) <=
+               Math.Abs((points[low].Date - date).Ticks)
+            ? low - 1
+            : low;
+    }
+
     private void ClearViewportBlankSlots()
     {
         _viewportLeadingBlankSlots = 0;
@@ -5432,14 +5461,35 @@ public partial class BreezeWindow : ChildWindow
     private void UpdateNumericFieldWidths()
     {
         if (VisibleBarsText is not null)
-            VisibleBarsText.Width = NumericFieldWidth(
-                VisibleBarsText.Text, VisibleBarsText.FontFamily, VisibleBarsText.FontStyle,
-                VisibleBarsText.FontWeight, VisibleBarsText.FontStretch, VisibleBarsText.FontSize, 10.0);
+            UpdateNumericFieldWidth(VisibleBarsText, VisibleBarsText.Text,
+                ref _visibleBarsWidthDigitCount, 10.0);
         if (TradingPerformanceBarsText is not null)
-            TradingPerformanceBarsText.Width = NumericFieldWidth(
-                TradingPerformanceBarsText.Text, TradingPerformanceBarsText.FontFamily,
-                TradingPerformanceBarsText.FontStyle, TradingPerformanceBarsText.FontWeight,
-                TradingPerformanceBarsText.FontStretch, TradingPerformanceBarsText.FontSize, 2.0);
+            UpdateNumericFieldWidth(TradingPerformanceBarsText, TradingPerformanceBarsText.Text,
+                ref _performanceBarsWidthDigitCount, 2.0);
+    }
+
+    private static void UpdateNumericFieldWidth(
+        Control control, string? text, ref int measuredDigitCount, double chromeWidth)
+    {
+        int digitCount = Math.Max(1, text?.Count(char.IsDigit) ?? 0);
+        if (digitCount == measuredDigitCount)
+            return;
+        measuredDigitCount = digitCount;
+        control.Width = NumericFieldWidth(
+            text, control.FontFamily, control.FontStyle, control.FontWeight,
+            control.FontStretch, control.FontSize, chromeWidth);
+    }
+
+    private static void UpdateNumericFieldWidth(
+        TextBlock textBlock, string? text, ref int measuredDigitCount, double chromeWidth)
+    {
+        int digitCount = Math.Max(1, text?.Count(char.IsDigit) ?? 0);
+        if (digitCount == measuredDigitCount)
+            return;
+        measuredDigitCount = digitCount;
+        textBlock.Width = NumericFieldWidth(
+            text, textBlock.FontFamily, textBlock.FontStyle, textBlock.FontWeight,
+            textBlock.FontStretch, textBlock.FontSize, chromeWidth);
     }
 
     private static double NumericFieldWidth(

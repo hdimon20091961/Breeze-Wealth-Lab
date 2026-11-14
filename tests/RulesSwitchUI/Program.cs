@@ -282,6 +282,20 @@ internal static class Program
         Check(Field<double>(surface,"_viewportTrailingBlankSlots")>0.0,
             "Pinned zoom did not create virtual slots after crossing the latest history date");
         Call(surface,"SetCursorPinned",false);
+        Call(surface,"SetExactVisibleBarCount",inputs.Count);
+        Call(surface,"ApplyHistoryViewport");
+        var denseRenderTimer=System.Diagnostics.Stopwatch.StartNew();
+        Call(ensembles,"RenderSeries");
+        denseRenderTimer.Stop();
+        int denseRectangles=canvas.Children.OfType<System.Windows.Shapes.Rectangle>().Count();
+        Check(denseRectangles<500,
+            $"Dense full-history view created {denseRectangles} rectangle visuals instead of the compact price line");
+        UIElement firstDenseVisual=canvas.Children[0];
+        ensembles.SetViewport(inputs[0].Date,inputs[^1].Date);
+        Check(ReferenceEquals(firstDenseVisual,canvas.Children[0]),
+            "Reapplying an unchanged viewport rebuilt the chart");
+        Console.WriteLine($"Trading Ensemble dense render: {inputs.Count} bars, " +
+                          $"{canvas.Children.Count} visuals, {denseRenderTimer.ElapsedMilliseconds} ms.");
         Call(surface,"SetExactVisibleBarCount",200);
         Call(surface,"ApplyHistoryViewport");
         Set(surface,"_cursorDate",(DateTime?)date);

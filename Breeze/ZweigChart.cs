@@ -68,10 +68,16 @@ internal sealed class ZweigChart : Border
     public void SetShowHoldConfidence(bool show) { _showHoldConfidence = show; if (IsVisible) RenderSeries(); }
     public void SetViewport(DateTime start, DateTime end, double leadingSlots = 0, double trailingSlots = 0)
     {
+        leadingSlots = Math.Max(0.0, leadingSlots);
+        trailingSlots = Math.Max(0.0, trailingSlots);
+        if (_viewportStart == start && _viewportEnd == end &&
+            Math.Abs(_leadingViewportSlots - leadingSlots) < 0.000001 &&
+            Math.Abs(_trailingViewportSlots - trailingSlots) < 0.000001)
+            return;
         _viewportStart = start;
         _viewportEnd = end;
-        _leadingViewportSlots = Math.Max(0.0, leadingSlots);
-        _trailingViewportSlots = Math.Max(0.0, trailingSlots);
+        _leadingViewportSlots = leadingSlots;
+        _trailingViewportSlots = trailingSlots;
         if (IsVisible) RenderSeries();
     }
     public void SetCursorDate(DateTime? date) { _cursorDate = date; if (IsVisible) DrawCursor(); }

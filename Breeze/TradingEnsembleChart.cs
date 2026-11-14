@@ -36,6 +36,12 @@ internal sealed class TradingEnsembleChart : Border
         new Dictionary<string, TradingEnsembleSeries>(StringComparer.OrdinalIgnoreCase);
     private PriceSeries? _prices;
     private TechnicalIndicatorSeries? _technical;
+    private IReadOnlyDictionary<DateTime, PricePoint> _pricesByDate =
+        new Dictionary<DateTime, PricePoint>();
+    private IReadOnlyDictionary<DateTime, TechnicalIndicatorPoint> _technicalByDate =
+        new Dictionary<DateTime, TechnicalIndicatorPoint>();
+    private IReadOnlyDictionary<string, IReadOnlyDictionary<DateTime, TradingEnsemblePoint>> _pointsByPackage =
+        new Dictionary<string, IReadOnlyDictionary<DateTime, TradingEnsemblePoint>>(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyDictionary<DateTime, IReadOnlyList<double>> _chandelierStops =
         new Dictionary<DateTime, IReadOnlyList<double>>();
     private IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>> _chandelierStopDetails =
@@ -139,6 +145,20 @@ internal sealed class TradingEnsembleChart : Border
         _series = series;
         _prices = prices;
         _technical = technical;
+        _pricesByDate = prices?.Points.ToDictionary(point => point.Date.Date) ??
+            new Dictionary<DateTime, PricePoint>();
+        _technicalByDate = technical?.Points.ToDictionary(point => point.Date.Date) ??
+            new Dictionary<DateTime, TechnicalIndicatorPoint>();
+        var pointsByPackage = new Dictionary<string, IReadOnlyDictionary<DateTime, TradingEnsemblePoint>>(
+            StringComparer.OrdinalIgnoreCase);
+        foreach ((string key, TradingEnsembleSeries value) in series)
+        {
+            IReadOnlyDictionary<DateTime, TradingEnsemblePoint> points = value.Points
+                .ToDictionary(point => point.Date.Date);
+            pointsByPackage[key] = points;
+            pointsByPackage[value.PackageName] = points;
+        }
+        _pointsByPackage = pointsByPackage;
         _message = null;
         if (IsVisible) RenderSeries();
     }
@@ -192,10 +212,16 @@ internal sealed class TradingEnsembleChart : Border
     public void SetShowCandles(bool show) { _showCandles = show; if (IsVisible) RenderSeries(); }
     public void SetViewport(DateTime start, DateTime end, double leadingSlots = 0, double trailingSlots = 0)
     {
+        leadingSlots = Math.Max(0.0, leadingSlots);
+        trailingSlots = Math.Max(0.0, trailingSlots);
+        if (_viewportStart == start && _viewportEnd == end &&
+            Math.Abs(_leadingViewportSlots - leadingSlots) < 0.000001 &&
+            Math.Abs(_trailingViewportSlots - trailingSlots) < 0.000001)
+            return;
         _viewportStart = start;
         _viewportEnd = end;
-        _leadingViewportSlots = Math.Max(0.0, leadingSlots);
-        _trailingViewportSlots = Math.Max(0.0, trailingSlots);
+        _leadingViewportSlots = leadingSlots;
+        _trailingViewportSlots = trailingSlots;
         if (IsVisible) RenderSeries();
     }
     public void SetCursorDate(DateTime? date) { _cursorDate = date; if (IsVisible) DrawCursor(); }
@@ -451,8 +477,7 @@ internal sealed class TradingEnsembleChart : Border
         DateTime boundaryDate = prices[startIndex].Date.Date;
         if (boundaryDate < _dates[0].Date || boundaryDate > _dates[^1].Date)
             return;
-        int dateIndex = Enumerable.Range(0, _dates.Count)
-            .MinBy(index => Math.Abs((_dates[index].Date - boundaryDate).Ticks));
+        int dateIndex = FindNearestDateIndex(_dates, boundaryDate);
         double slotWidth = _plotWidth / Math.Max(1.0, _slots);
         var marker = new Rectangle
         {
@@ -472,18 +497,20 @@ internal sealed class TradingEnsembleChart : Border
     private void DrawPrice(Func<int, double> x, double top, double height)
     {
         if (_prices is null || !_showPrice) return;
-        var byDate = _prices.Points.ToDictionary(point => point.Date.Date);
+        IReadOnlyDictionary<DateTime, PricePoint> byDate = _pricesByDate;
         int futureIndex = _futureDateIndex;
         PricePoint? referencePoint = _lastVisibleRealDate.HasValue &&
             byDate.TryGetValue(_lastVisibleRealDate.Value.Date, out PricePoint? latestPoint)
                 ? latestPoint
                 : null;
         var values = _dates.Select(date => byDate.TryGetValue(date, out PricePoint? point) ? point.Close : double.NaN).ToArray();
+        double slotWidth = _plotWidth / Math.Max(1.0, _slots);
+        bool drawIndividualCandles = _showCandles && slotWidth >= 1.75;
         var lines = new List<(double[] Values, Brush Brush, double Thickness)>();
-        if (!_showCandles) lines.Add((values, Brushes.Black, 1.35));
+        if (!drawIndividualCandles) lines.Add((values, Brushes.Black, 1.35));
         if (_showEma && _technical is not null)
         {
-            var technical = _technical.Points.ToDictionary(point => point.Date.Date);
+            IReadOnlyDictionary<DateTime, TechnicalIndicatorPoint> technical = _technicalByDate;
             lines.Add((_dates.Select(d => technical.TryGetValue(d, out TechnicalIndicatorPoint? p) ? p.Ema20 : double.NaN).ToArray(), Brushes.DodgerBlue, 1.0));
             lines.Add((_dates.Select(d => technical.TryGetValue(d, out TechnicalIndicatorPoint? p) ? p.Ema50 : double.NaN).ToArray(), Brushes.DarkOrange, 1.0));
             lines.Add((_dates.Select(d => technical.TryGetValue(d, out TechnicalIndicatorPoint? p) ? p.Ema100 : double.NaN).ToArray(), Brushes.MediumPurple, 1.0));
@@ -507,9 +534,9 @@ internal sealed class TradingEnsembleChart : Border
 
         DrawScaleGrid(top, height, minimum, maximum);
 
-        if (_showCandles)
+        if (drawIndividualCandles)
         {
-            double bodyWidth = ChartDrawingMetrics.CandleBodyWidth(_plotWidth / Math.Max(1.0, _slots));
+            double bodyWidth = ChartDrawingMetrics.CandleBodyWidth(slotWidth);
             for (int index = 0; index < _dates.Count; index++)
             {
                 if (!byDate.TryGetValue(_dates[index], out PricePoint? point)) continue;
@@ -553,11 +580,23 @@ internal sealed class TradingEnsembleChart : Border
         }
         foreach (var line in lines) DrawLine(line.Values, x, Y, line.Brush, line.Thickness);
         double dotSize = Math.Clamp(_plotWidth / Math.Max(1.0, _slots) * 0.18, 2.0, 4.0);
+        StreamGeometry? denseStops = drawIndividualCandles ? null : new StreamGeometry();
+        StreamGeometryContext? denseStopContext = denseStops?.Open();
+        bool hasDenseStops = false;
         for (int index = 0; index < _dates.Count; index++)
         {
             if (!TryGetMaximumStop(_dates[index], out double stop))
                 continue;
             bool projected = index == _futureDateIndex;
+            if (!projected && denseStopContext is not null)
+            {
+                double centerX = x(index);
+                double centerY = Y(stop);
+                denseStopContext.BeginFigure(new Point(centerX, centerY - 0.5), false, false);
+                denseStopContext.LineTo(new Point(centerX, centerY + 0.5), true, false);
+                hasDenseStops = true;
+                continue;
+            }
             var marker = new Ellipse
             {
                 Width = projected ? Math.Max(6.0, dotSize * 1.8) : dotSize,
@@ -592,7 +631,24 @@ internal sealed class TradingEnsembleChart : Border
                 _canvas.Children.Add(hitMarker);
             }
         }
+        denseStopContext?.Close();
+        if (hasDenseStops && denseStops is not null)
+        {
+            denseStops.Freeze();
+            _canvas.Children.Add(new Path
+            {
+                Data = denseStops,
+                Stroke = Brushes.Black,
+                StrokeThickness = 1.7,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                IsHitTestVisible = false
+            });
+        }
         double crossSize = Math.Clamp(_plotWidth / Math.Max(1.0, _slots) * 0.42, 6.0, 9.0);
+        StreamGeometry? denseExecutions = drawIndividualCandles ? null : new StreamGeometry();
+        StreamGeometryContext? denseExecutionContext = denseExecutions?.Open();
+        bool hasDenseExecutions = false;
         for (int index = 0; index < _dates.Count; index++)
         {
             if (!TryGetMaximumExecution(_dates[index], out double execution))
@@ -600,6 +656,19 @@ internal sealed class TradingEnsembleChart : Border
             double centerX = x(index);
             double centerY = Y(execution);
             double half = crossSize / 2.0;
+            if (denseExecutionContext is not null)
+            {
+                denseExecutionContext.BeginFigure(
+                    new Point(centerX - half, centerY - half), false, false);
+                denseExecutionContext.LineTo(
+                    new Point(centerX + half, centerY + half), true, false);
+                denseExecutionContext.BeginFigure(
+                    new Point(centerX - half, centerY + half), false, false);
+                denseExecutionContext.LineTo(
+                    new Point(centerX + half, centerY - half), true, false);
+                hasDenseExecutions = true;
+                continue;
+            }
             _canvas.Children.Add(new Line
             {
                 X1 = centerX - half, Y1 = centerY - half,
@@ -615,20 +684,35 @@ internal sealed class TradingEnsembleChart : Border
                 IsHitTestVisible = false
             });
         }
+        denseExecutionContext?.Close();
+        if (hasDenseExecutions && denseExecutions is not null)
+        {
+            denseExecutions.Freeze();
+            _canvas.Children.Add(new Path
+            {
+                Data = denseExecutions,
+                Stroke = Brushes.Black,
+                StrokeThickness = 1.6,
+                IsHitTestVisible = false
+            });
+        }
     }
 
     private void DrawPercentPanels(IReadOnlyList<TradingEnsembleSeries> selected, Func<int, double> x,
         double ensembleTop, double ensembleHeight, double decileTop, double decileHeight)
     {
         bool bossMode = selected.Count > 1;
-        var visibleDates = _dates.ToHashSet();
+        HashSet<DateTime> visibleDates = _dates.ToHashSet();
         var ensembleValues = new List<double> { BaseClassificationThreshold };
         var decileValues = new List<double> { BaseClassificationThreshold };
         foreach (TradingEnsembleSeries item in selected)
         {
-            foreach (TradingEnsemblePoint point in item.Points)
+            if (!_pointsByPackage.TryGetValue(item.PackageName,
+                    out IReadOnlyDictionary<DateTime, TradingEnsemblePoint>? byDate))
+                continue;
+            foreach (DateTime date in _dates)
             {
-                if (!visibleDates.Contains(point.Date.Date))
+                if (!byDate.TryGetValue(date.Date, out TradingEnsemblePoint? point))
                     continue;
                 ensembleValues.Add(point.EnsemblePercent);
                 decileValues.AddRange(point.Deciles);
@@ -663,23 +747,37 @@ internal sealed class TradingEnsembleChart : Border
 
         foreach (TradingEnsembleSeries item in selected)
         {
-            var byDate = item.Points.ToDictionary(point => point.Date.Date);
+            if (!_pointsByPackage.TryGetValue(item.PackageName,
+                    out IReadOnlyDictionary<DateTime, TradingEnsemblePoint>? byDate))
+                continue;
             Brush baseBrush = PackageBrush(item.PackageName);
+            double[] packageEnsembleValues = CreateNaNValues(_dates.Count);
+            double[][]? packageDecileValues = _collapsed[2]
+                ? null
+                : Enumerable.Range(0, 10).Select(_ => CreateNaNValues(_dates.Count)).ToArray();
+            for (int index = 0; index < _dates.Count; index++)
+            {
+                if (!byDate.TryGetValue(_dates[index].Date, out TradingEnsemblePoint? point))
+                    continue;
+                packageEnsembleValues[index] = point.EnsemblePercent;
+                if (packageDecileValues is null)
+                    continue;
+                for (int decile = 0; decile < Math.Min(10, point.Deciles.Count); decile++)
+                    packageDecileValues[decile][index] = point.Deciles[decile];
+            }
             if (!_collapsed[1])
             {
-                DrawLine(_dates.Select(d => byDate.TryGetValue(d, out TradingEnsemblePoint? p) ? p.EnsemblePercent : double.NaN).ToArray(),
-                    x, EnsembleY, baseBrush, 1.8);
+                DrawLine(packageEnsembleValues, x, EnsembleY, baseBrush, 1.8);
                 DrawForecasts(item, x, EnsembleY, baseBrush, !bossMode);
             }
             for (int decile = 0; !_collapsed[2] && decile < 10; decile++)
             {
-                int current = decile;
                 Color color = DecileColors[decile];
                 int packageIndex = Math.Max(0, Array.IndexOf(PackageOrder, item.PackageName));
                 byte alpha = (byte)Math.Max(80, 225 - packageIndex * 25);
                 var brush = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
-                DrawLine(_dates.Select(d => byDate.TryGetValue(d, out TradingEnsemblePoint? p) ? p.Deciles[current] : double.NaN).ToArray(),
-                    x, DecileY, brush, decile is 0 or 9 ? 1.25 : .85);
+                DrawLine(packageDecileValues![decile], x, DecileY, brush,
+                    decile is 0 or 9 ? 1.25 : .85);
             }
         }
     }
@@ -1293,12 +1391,50 @@ internal sealed class TradingEnsembleChart : Border
 
     private void DrawLine(IReadOnlyList<double> values, Func<int,double> x, Func<double,double> y, Brush brush, double thickness)
     {
+        int bucketSize = values.Count <= Math.Max(1.0, _plotWidth * 1.5)
+            ? 1
+            : Math.Max(2, (int)Math.Ceiling(values.Count / Math.Max(1.0, _plotWidth / 2.0)));
         Polyline? line = null;
-        for (int index = 0; index < values.Count; index++)
+        for (int index = 0; index < values.Count;)
         {
-            if (!double.IsFinite(values[index])) { line = null; continue; }
-            if (line is null) { line = new Polyline { Stroke = brush, StrokeThickness = thickness, IsHitTestVisible = false }; _canvas.Children.Add(line); }
-            line.Points.Add(new Point(x(index), y(values[index])));
+            if (!double.IsFinite(values[index]))
+            {
+                line = null;
+                index++;
+                continue;
+            }
+            if (line is null)
+            {
+                line = new Polyline
+                {
+                    Stroke = brush,
+                    StrokeThickness = thickness,
+                    IsHitTestVisible = false
+                };
+                _canvas.Children.Add(line);
+            }
+            int end = Math.Min(values.Count, index + bucketSize);
+            int finiteEnd = index + 1;
+            while (finiteEnd < end && double.IsFinite(values[finiteEnd]))
+                finiteEnd++;
+            int minimumIndex = index;
+            int maximumIndex = index;
+            for (int candidate = index + 1; candidate < finiteEnd; candidate++)
+            {
+                if (values[candidate] < values[minimumIndex])
+                    minimumIndex = candidate;
+                if (values[candidate] > values[maximumIndex])
+                    maximumIndex = candidate;
+            }
+            int firstExtreme = Math.Min(minimumIndex, maximumIndex);
+            int secondExtreme = Math.Max(minimumIndex, maximumIndex);
+            int lastIndex = finiteEnd - 1;
+            line.Points.Add(new Point(x(firstExtreme), y(values[firstExtreme])));
+            if (secondExtreme != firstExtreme)
+                line.Points.Add(new Point(x(secondExtreme), y(values[secondExtreme])));
+            if (lastIndex != firstExtreme && lastIndex != secondExtreme)
+                line.Points.Add(new Point(x(lastIndex), y(values[lastIndex])));
+            index = finiteEnd < end ? finiteEnd : end;
         }
     }
 
@@ -1375,8 +1511,7 @@ internal sealed class TradingEnsembleChart : Border
         if (_cursorPinned || _dates.Count == 0 || _plotWidth <= 0) return;
         double relative = Math.Clamp((e.GetPosition(_canvas).X - _plotLeft) / _plotWidth, 0, 1);
         double coordinate = relative * _slots;
-        int index = Enumerable.Range(0, _dates.Count)
-            .MinBy(i => Math.Abs(DataCoordinate(i) - coordinate));
+        int index = FindNearestCoordinateIndex(coordinate);
         CursorDateChanged?.Invoke(_dates[index]);
     }
 
@@ -1384,7 +1519,7 @@ internal sealed class TradingEnsembleChart : Border
     {
         if (_cursorLine is not null) _canvas.Children.Remove(_cursorLine); _cursorLine = null;
         if (!_cursorDate.HasValue || _dates.Count == 0 || _plotWidth <= 0 || _plotHeight <= 0) return;
-        int index = Enumerable.Range(0, _dates.Count).MinBy(i => Math.Abs((_dates[i] - _cursorDate.Value).Ticks));
+        int index = FindNearestDateIndex(_dates, _cursorDate.Value);
         double x = _plotLeft + _plotWidth * DataCoordinate(index) / _slots;
         _cursorLine = new Line { X1=x, X2=x, Y1=_plotTop, Y2=_plotTop+_plotHeight,
             Stroke=ChartCursorStyle.Stroke(_cursorPinned, Brushes.Black), StrokeThickness=ChartCursorStyle.Thickness(_cursorPinned, 1.1),
@@ -1395,6 +1530,62 @@ internal sealed class TradingEnsembleChart : Border
     private double DataCoordinate(int index) =>
         _leadingViewportSlots + index +
         (_futureDateIndex >= 0 && index >= _futureDateIndex ? FutureGapSlots : 0);
+
+    private int FindNearestCoordinateIndex(double coordinate)
+    {
+        int low = 0;
+        int high = _dates.Count - 1;
+        while (low <= high)
+        {
+            int middle = low + (high - low) / 2;
+            double candidate = DataCoordinate(middle);
+            if (Math.Abs(candidate - coordinate) < 0.000001)
+                return middle;
+            if (candidate < coordinate)
+                low = middle + 1;
+            else
+                high = middle - 1;
+        }
+        if (low <= 0)
+            return 0;
+        if (low >= _dates.Count)
+            return _dates.Count - 1;
+        return Math.Abs(DataCoordinate(low - 1) - coordinate) <=
+               Math.Abs(DataCoordinate(low) - coordinate)
+            ? low - 1
+            : low;
+    }
+
+    private static int FindNearestDateIndex(IReadOnlyList<DateTime> dates, DateTime date)
+    {
+        int low = 0;
+        int high = dates.Count - 1;
+        while (low <= high)
+        {
+            int middle = low + (high - low) / 2;
+            DateTime candidate = dates[middle];
+            if (candidate == date)
+                return middle;
+            if (candidate < date)
+                low = middle + 1;
+            else
+                high = middle - 1;
+        }
+        if (low <= 0)
+            return 0;
+        if (low >= dates.Count)
+            return dates.Count - 1;
+        return Math.Abs((dates[low - 1] - date).Ticks) <= Math.Abs((dates[low] - date).Ticks)
+            ? low - 1
+            : low;
+    }
+
+    private static double[] CreateNaNValues(int count)
+    {
+        var values = new double[count];
+        Array.Fill(values, double.NaN);
+        return values;
+    }
 
     private void DrawScaleLabels(string text, double y)
     {
