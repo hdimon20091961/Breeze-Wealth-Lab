@@ -292,11 +292,44 @@ internal static class Program
                     $"Cursor did not move right after reaching history end at {expectedCount} bars");
                 previousCursorX=currentCursorX;
             }
+            double boundaryCursorX=previousCursorX;
             IReadOnlyList<DateTime> zoomedDates=Field<IReadOnlyList<DateTime>>(ensembles,"_dates");
             double lastCoordinate=zoomedDates.Count-1;
             double lastCoordinateFraction=lastCoordinate/Field<double>(ensembles,"_slots");
             Check(lastCoordinateFraction>0.98,
                 $"The last real bar left an artificial right-side gap: {lastCoordinateFraction:P1}");
+
+            foreach(int expectedCount in new[]{384,256,192,128,96})
+            {
+                Call(surface,"ZoomVisibleBarsAtCursor",-1);
+                Call(surface,"ApplyHistoryViewport");
+                Call(ensembles,"RenderSeries");
+                Check(Field<int>(surface,"_visibleBarCount")==expectedCount,
+                    $"Cursor zoom did not return to {expectedCount} bars");
+                double currentCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
+                Check(Math.Abs(currentCursorX-boundaryCursorX)<6.0,
+                    $"Cursor drifted while zooming back from the right boundary at {expectedCount} bars: " +
+                    $"expected {boundaryCursorX:F2}, actual {currentCursorX:F2}");
+                Check((int)Math.Round(historySlider.Value)<inputs.Count-expectedCount,
+                    $"Zoom-in incorrectly remained locked to the right edge at {expectedCount} bars");
+            }
+
+            Call(surface,"IncreaseVisibleBarsClick",null,new RoutedEventArgs());
+            Call(surface,"ApplyHistoryViewport");
+            Call(ensembles,"RenderSeries");
+            Check(Field<int>(surface,"_visibleBarCount")==128,
+                "Plus button did not advance 96→128 bars");
+            double plusCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
+            Check(Math.Abs(plusCursorX-boundaryCursorX)<6.0,
+                "Plus button did not retain the cursor anchor");
+            Call(surface,"DecreaseVisibleBarsClick",null,new RoutedEventArgs());
+            Call(surface,"ApplyHistoryViewport");
+            Call(ensembles,"RenderSeries");
+            Check(Field<int>(surface,"_visibleBarCount")==96,
+                "Minus button did not return 128→96 bars");
+            double minusCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
+            Check(Math.Abs(minusCursorX-boundaryCursorX)<6.0,
+                "Minus button did not retain the cursor anchor");
         }
 
         VerifyCursorAnchoredZoom(true);
@@ -317,6 +350,7 @@ internal static class Program
         Console.WriteLine($"Trading Ensemble dense render: {inputs.Count} bars, " +
                           $"{canvas.Children.Count} visuals, {denseRenderTimer.ElapsedMilliseconds} ms.");
         Call(surface,"SetExactVisibleBarCount",200);
+        historySlider.Value=historySlider.Maximum;
         Call(surface,"ApplyHistoryViewport");
         Set(surface,"_cursorDate",(DateTime?)date);
         Call(surface,"ApplyCursorValues",date);

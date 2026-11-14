@@ -58,6 +58,7 @@ public partial class BreezeWindow : ChildWindow
     public const string WindowToken = "BreezeVL.MarketBreadth";
     private const int DefaultVisibleBarCount = 48;
     private const int MinimumVisibleBarCount = 8;
+    private const int StandardRightPaddingSlots = 2;
     private const int DefaultTradingPerformanceBars = 150;
     private const int TradingPerformanceBarStep = 10;
     private const int MinimumTradingPerformanceBars = 10;
@@ -5115,7 +5116,7 @@ public partial class BreezeWindow : ChildWindow
 
         int pointCount = _viewportMaster.Points.Count;
         int newCount = AdjacentVisibleBarCount(_visibleBarCount, direction, pointCount);
-        ApplyVisibleBarCountKeepingRightEdge(newCount);
+        ApplyVisibleBarCountAtCursor(newCount);
     }
 
     private void SetExactVisibleBarCount(int requestedCount)
@@ -5147,30 +5148,32 @@ public partial class BreezeWindow : ChildWindow
             ApplyHistoryViewport();
     }
 
-    private void ZoomVisibleBarsAtCursor(int direction)
+    private void ApplyVisibleBarCountAtCursor(int newCount)
     {
         if (_viewportMaster is null || _viewportMaster.Points.Count == 0)
             return;
-
         int pointCount = _viewportMaster.Points.Count;
-        int currentStart = Math.Clamp((int)Math.Round(HistorySlider.Value), 0, Math.Max(0, pointCount - 1));
-        int currentEnd = Math.Min(pointCount - 1, currentStart + _visibleBarCount - 1);
-        bool keepRightEdge = currentEnd >= pointCount - 1;
-        int newCount = AdjacentVisibleBarCount(_visibleBarCount, direction, pointCount);
         if (newCount == _visibleBarCount)
             return;
 
+        int currentStart = Math.Clamp((int)Math.Round(HistorySlider.Value), 0, Math.Max(0, pointCount - 1));
+        int currentEnd = Math.Min(pointCount - 1, currentStart + _visibleBarCount - 1);
+
+        double rightPaddingSlots = CursorAnchorRightPaddingSlots();
+        double currentSlots = Math.Max(1.0, currentEnd - currentStart + rightPaddingSlots);
         double anchorFraction = 0.5;
+        int anchorIndex = Math.Clamp(
+            currentStart + (int)Math.Round(anchorFraction * currentSlots),
+            currentStart, currentEnd);
         if (_cursorDate.HasValue && currentEnd > currentStart)
         {
-            int anchorIndex = FindNearestViewportIndex(_cursorDate.Value, currentStart, currentEnd);
-            anchorFraction = Math.Clamp((anchorIndex - currentStart) / (double)(currentEnd - currentStart), 0.0, 1.0);
+            anchorIndex = FindNearestViewportIndex(_cursorDate.Value, currentStart, currentEnd);
+            anchorFraction = Math.Clamp((anchorIndex - currentStart) / currentSlots, 0.0, 1.0);
         }
+
         int maximumStart = Math.Max(0, pointCount - newCount);
-        int anchorIndexForViewport = currentStart + (int)Math.Round(anchorFraction * Math.Max(0, currentEnd - currentStart));
-        int newStart = keepRightEdge
-            ? maximumStart
-            : (int)Math.Round(anchorIndexForViewport - anchorFraction * Math.Max(0, newCount - 1));
+        double newSlots = Math.Max(1.0, newCount - 1 + rightPaddingSlots);
+        int newStart = (int)Math.Round(anchorIndex - anchorFraction * newSlots);
         newStart = Math.Clamp(newStart, 0, maximumStart);
         _visibleBarCount = newCount;
         HistorySlider.Maximum = maximumStart;
@@ -5178,6 +5181,22 @@ public partial class BreezeWindow : ChildWindow
         HistorySlider.Value = newStart;
         if (Math.Abs(oldSliderValue - newStart) < 0.01)
             ApplyHistoryViewport();
+    }
+
+    private double CursorAnchorRightPaddingSlots() =>
+        ReferenceEquals(BreadthTabs.SelectedItem, TitanicTab) ||
+        ReferenceEquals(BreadthTabs.SelectedItem, ZweigTab)
+            ? 0.0
+            : StandardRightPaddingSlots;
+
+    private void ZoomVisibleBarsAtCursor(int direction)
+    {
+        if (_viewportMaster is null || _viewportMaster.Points.Count == 0)
+            return;
+
+        int newCount = AdjacentVisibleBarCount(
+            _visibleBarCount, direction, _viewportMaster.Points.Count);
+        ApplyVisibleBarCountAtCursor(newCount);
     }
 
     private static int AdjacentVisibleBarCount(int current, int direction, int pointCount)

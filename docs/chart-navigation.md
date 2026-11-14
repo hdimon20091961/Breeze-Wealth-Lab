@@ -42,7 +42,9 @@ The accepted presentation values and documented exceptions are collected in
 - The visible-bar value is an editable integer field. Enter or focus loss commits
   any exact value from 8 through the number of available bars; Escape restores
   the current value. From an arbitrary manual value, minus/plus chooses the
-  nearest lower/higher member of the discrete sequence.
+  nearest lower/higher member of the discrete sequence. Committing an exact
+  value retains the current right edge; subsequent minus/plus actions use the
+  cursor anchor described below.
 - Trading Ensemble Forecast accepts exact integer input (0–100), committed on
   Enter or focus loss; Escape restores the current value. Its repeat buttons
   use a 5-day step with the same timing. Its startup value is 5. Calculation
@@ -53,17 +55,18 @@ The accepted presentation values and documented exceptions are collected in
 - Indicator and ATRP plots redraw on the inner Canvas size change, including
   compact rows below the old 90/70-pixel outer-frame thresholds. Never retain
   geometry from a previous larger pane or arrange the Canvas manually in tests.
-- Wheel and plus/minus use the same adjacent-member sequence. Wheel zoom retains
-  cursor/right-edge anchoring; buttons retain the current right edge.
+- Wheel and plus/minus use the same adjacent-member sequence and the same
+  cursor-anchored viewport calculation.
 - The history slider is 196 px wide (70% of the former 280 px).
 - Slider small change: 10 bars.
 - Slider large change: 100 bars.
 - The S&P 500 SMA(200) breadth series is the master navigation timeline.
-- Plus/minus buttons preserve the current right edge.
-- Mouse-wheel zoom preserves the newest observation and all right-side forecast
-  space while the viewport is already aligned to the right edge. Away from the
-  right edge it is anchored at the current cursor date and falls back to the
-  center of the viewport.
+- Wheel and plus/minus preserve the current cursor date at its relative screen
+  position and fall back to the viewport center when no cursor is available.
+  First calculate the candidate range around that anchor, then shift the whole
+  range inside the real history only when it crosses the first or last bar.
+  Reaching the last bar must not permanently lock later zoom-in operations to
+  the right edge, and navigation must not add dynamic empty slots beyond history.
 - Left-button horizontal drag pans the same shared position used by the history slider.
 
 ## Participating charts
@@ -433,9 +436,10 @@ Horizontal ranges are shared. Vertical scales and left/right axes remain chart-s
 5. Rapid input remains responsive and does not cause repeated full redraws.
 6. Navigation performs no market-data request, indicator calculation, or export.
 7. Each chart preserves independent vertical auto-scaling and its configured left/right axes.
-8. One wheel action, one minus click, and one plus click each change the visible
-   range by exactly 20 bars and keep every participating panel on the same start
-   and end dates.
+8. One wheel action, one minus click, and one plus click each move to the adjacent
+   allowed visible-bar count and keep every participating panel on the same start
+   and end dates. After reaching a history boundary, reversing the zoom preserves
+   the cursor's current screen position instead of remaining locked to that boundary.
 9. Fuzzy and Contango show identical VIX/SVXY values and colors for the same
    cursor date before and after zoom, pan, tab changes, and resize, even though
    Contango places both ribbons under the lower-left SVXY chart and no ribbon
