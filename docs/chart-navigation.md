@@ -63,8 +63,11 @@ The accepted presentation values and documented exceptions are collected in
 - The S&P 500 SMA(200) breadth series is the master navigation timeline.
 - Wheel and plus/minus preserve the current cursor date at its relative screen
   position and fall back to the viewport center when no cursor is available.
-  First calculate the candidate range around that anchor, then shift the whole
-  range inside the real history only when it crosses the first or last bar.
+  The calculation uses only real trading-bar intervals; axis padding and
+  forecast gaps never participate in the viewport arithmetic. First calculate
+  the candidate range around that anchor, then shift the whole range inside the
+  real history only when it crosses the first or last bar. After integer
+  rounding, the anchor date must still belong to the new range.
   Reaching the last bar must not permanently lock later zoom-in operations to
   the right edge, and navigation must not add dynamic empty slots beyond history.
 - Left-button horizontal drag pans the same shared position used by the history slider.
@@ -256,11 +259,12 @@ pane, including its scale-label area. The multi-pane control itself has no
 second outer frame or margin around those cards. Each pane reserves a title
 header matching Contango: 14-point semibold title at the upper left; the S&P
 pane also shows `Last: 0.00` at the upper right in 11-point text. Each plot has
-a distinct 0.9-pixel dark right-axis line, 10-point scale labels in the same
-color, and two empty date slots so the final bar stops before the axis. When a
-next-bar forecast is present, all of its markers and price/ensemble gradient
-scales are placed exactly two ordinary bar intervals to the right of the last
-real bar, while the right-axis padding remains separate. Each
+a distinct 0.9-pixel dark right-axis line and 10-point scale labels in the same
+color. An interior historical range has no empty date slots: its final real bar
+uses the rightmost data coordinate. Only a range containing the true final
+history bar reserves the two right-axis slots. When a next-bar forecast is
+present there, all of its markers and price/ensemble gradient scales are placed
+exactly two ordinary bar intervals to the right of the last real bar. Each
 pane has three internal horizontal
 guides (five integer scale levels including its top and bottom borders) and
 matching scale labels on both the left and right. The 50% guide in the Ensemble
@@ -439,7 +443,9 @@ Horizontal ranges are shared. Vertical scales and left/right axes remain chart-s
 8. One wheel action, one minus click, and one plus click each move to the adjacent
    allowed visible-bar count and keep every participating panel on the same start
    and end dates. After reaching a history boundary, reversing the zoom preserves
-   the cursor's current screen position instead of remaining locked to that boundary.
+   the real-bar anchor instead of remaining locked to that boundary. Every new
+   range must contain the anchor date; a cursor renderer must never substitute a
+   neighboring visible date for an absent anchor.
 9. Fuzzy and Contango show identical VIX/SVXY values and colors for the same
    cursor date before and after zoom, pan, tab changes, and resize, even though
    Contango places both ribbons under the lower-left SVXY chart and no ribbon
@@ -492,8 +498,9 @@ Horizontal ranges are shared. Vertical scales and left/right axes remain chart-s
     The trading-mode description in the efficiency card wraps by words and reflows
     whenever the left analysis column is resized; it must never be clipped or ellipsized.
 20. Every Trading Ensemble pane matches the Contango axis treatment: a dark
-    right-axis line, 10-point labels in the same color, and right padding before
-    the last bar. Its S&P header contains both `S&P 500 (SPY)` and the latest
+    right-axis line and 10-point labels in the same color. Right-side forecast
+    padding is present only at the true history end; interior historical ranges
+    use the complete data width. Its S&P header contains both `S&P 500 (SPY)` and the latest
     visible close. The tab has no redundant outer chart frame.
 21. Selecting Trading Ensemble hides only the two cursor-value rows. The
     standard `minus / visible bars / plus / history slider / date range` group

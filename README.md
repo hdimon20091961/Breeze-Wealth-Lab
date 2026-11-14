@@ -1,6 +1,6 @@
 # Market Breeze для Wealth-Lab 8
 
-**Market Breeze 0.11.33** — расширение Wealth-Lab 8 для совместного анализа широты
+**Market Breeze 0.11.34** — расширение Wealth-Lab 8 для совместного анализа широты
 рынка, индекса S&P 500, фьючерсной кривой VIX и девяти торговых ансамблей:
 трёх TorchSharp4GPU, четырёх TorchSharp/Jordan и двух Encog. В TorchSharp4GPU
 ZZ1 является осцилляторным направлением, ZZ2 — трендовым, а ZZ3 использует ATR.

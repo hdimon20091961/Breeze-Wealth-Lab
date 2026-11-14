@@ -58,7 +58,6 @@ public partial class BreezeWindow : ChildWindow
     public const string WindowToken = "BreezeVL.MarketBreadth";
     private const int DefaultVisibleBarCount = 48;
     private const int MinimumVisibleBarCount = 8;
-    private const int StandardRightPaddingSlots = 2;
     private const int DefaultTradingPerformanceBars = 150;
     private const int TradingPerformanceBarStep = 10;
     private const int MinimumTradingPerformanceBars = 10;
@@ -5159,22 +5158,24 @@ public partial class BreezeWindow : ChildWindow
         int currentStart = Math.Clamp((int)Math.Round(HistorySlider.Value), 0, Math.Max(0, pointCount - 1));
         int currentEnd = Math.Min(pointCount - 1, currentStart + _visibleBarCount - 1);
 
-        double rightPaddingSlots = CursorAnchorRightPaddingSlots();
-        double currentSlots = Math.Max(1.0, currentEnd - currentStart + rightPaddingSlots);
+        int currentSpan = Math.Max(0, currentEnd - currentStart);
         double anchorFraction = 0.5;
         int anchorIndex = Math.Clamp(
-            currentStart + (int)Math.Round(anchorFraction * currentSlots),
+            currentStart + (int)Math.Round(anchorFraction * currentSpan),
             currentStart, currentEnd);
-        if (_cursorDate.HasValue && currentEnd > currentStart)
+        if (_cursorDate.HasValue && currentSpan > 0)
         {
             anchorIndex = FindNearestViewportIndex(_cursorDate.Value, currentStart, currentEnd);
-            anchorFraction = Math.Clamp((anchorIndex - currentStart) / currentSlots, 0.0, 1.0);
+            anchorFraction = Math.Clamp((anchorIndex - currentStart) / (double)currentSpan, 0.0, 1.0);
         }
 
         int maximumStart = Math.Max(0, pointCount - newCount);
-        double newSlots = Math.Max(1.0, newCount - 1 + rightPaddingSlots);
-        int newStart = (int)Math.Round(anchorIndex - anchorFraction * newSlots);
-        newStart = Math.Clamp(newStart, 0, maximumStart);
+        int newSpan = Math.Max(0, newCount - 1);
+        int candidateStart = (int)Math.Round(anchorIndex - anchorFraction * newSpan);
+        int minimumStartContainingAnchor = Math.Max(0, anchorIndex - newSpan);
+        int maximumStartContainingAnchor = Math.Min(anchorIndex, maximumStart);
+        int newStart = Math.Clamp(candidateStart,
+            minimumStartContainingAnchor, maximumStartContainingAnchor);
         _visibleBarCount = newCount;
         HistorySlider.Maximum = maximumStart;
         double oldSliderValue = HistorySlider.Value;
@@ -5182,12 +5183,6 @@ public partial class BreezeWindow : ChildWindow
         if (Math.Abs(oldSliderValue - newStart) < 0.01)
             ApplyHistoryViewport();
     }
-
-    private double CursorAnchorRightPaddingSlots() =>
-        ReferenceEquals(BreadthTabs.SelectedItem, TitanicTab) ||
-        ReferenceEquals(BreadthTabs.SelectedItem, ZweigTab)
-            ? 0.0
-            : StandardRightPaddingSlots;
 
     private void ZoomVisibleBarsAtCursor(int direction)
     {

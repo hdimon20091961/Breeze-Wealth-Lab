@@ -25,6 +25,7 @@ tests/FuturesCompileCheckTemp/
 tests/outputs/
 E.ZIP
 deployment-result.txt
+deployment-breeze-dll-result.txt
 
 # Bundled local runtimes/dependencies and upstream checkouts
 tools/transcription/

@@ -257,6 +257,25 @@ internal static class Program
         int anchoredStart=inputs.Count-176;
         DateTime anchoredDate=inputs[anchoredStart+39].Date;
 
+        void CheckCursorMatchesExactDate(DateTime expectedDate,int expectedRealBars,string stage)
+        {
+            IReadOnlyList<DateTime> visibleDates=Field<IReadOnlyList<DateTime>>(ensembles,"_dates");
+            int exactIndex=visibleDates.ToList().FindIndex(value=>value==expectedDate);
+            Check(exactIndex>=0,$"{stage}: cursor date {expectedDate:yyyy-MM-dd} is outside the viewport");
+            Check(visibleDates.Count(value=>value<=inputs[^1].Date)==expectedRealBars,
+                $"{stage}: expected {expectedRealBars} real bars, got " +
+                visibleDates.Count(value=>value<=inputs[^1].Date));
+            var exactCursor=Field<System.Windows.Shapes.Line?>(ensembles,"_cursorLine");
+            Check(exactCursor is not null,$"{stage}: exact cursor line was not rendered");
+            if(exactCursor is null || exactIndex<0) return;
+            int futureIndex=Field<int>(ensembles,"_futureDateIndex");
+            double coordinate=exactIndex+(futureIndex>=0 && exactIndex>=futureIndex ? 1.0 : 0.0);
+            double expectedX=Field<double>(ensembles,"_plotLeft")+
+                Field<double>(ensembles,"_plotWidth")*coordinate/Field<double>(ensembles,"_slots");
+            Check(Math.Abs(exactCursor.X1-expectedX)<0.001,
+                $"{stage}: cursor line was snapped to another date");
+        }
+
         void VerifyCursorAnchoredZoom(bool pinned)
         {
             Call(surface,"SetCursorPinned",false);
@@ -267,6 +286,7 @@ internal static class Program
             Call(surface,"ApplyCursorValues",anchoredDate);
             Call(surface,"SetCursorPinned",pinned);
             Call(ensembles,"RenderSeries");
+            CheckCursorMatchesExactDate(anchoredDate,96,$"initial {(pinned?"pinned":"hover")} viewport");
             double initialCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
             foreach(int expectedCount in new[]{128,192})
             {
@@ -275,6 +295,8 @@ internal static class Program
                 Call(ensembles,"RenderSeries");
                 Check(Field<int>(surface,"_visibleBarCount")==expectedCount,
                     $"Cursor zoom did not advance to {expectedCount} bars");
+                CheckCursorMatchesExactDate(anchoredDate,expectedCount,
+                    $"{(pinned?"pinned":"hover")} zoom to {expectedCount}");
                 double currentCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
                 Check(Math.Abs(currentCursorX-initialCursorX)<6.0,
                     $"Cursor anchor drifted before reaching history end at {expectedCount} bars");
@@ -285,6 +307,8 @@ internal static class Program
                 Call(surface,"ZoomVisibleBarsAtCursor",1);
                 Call(surface,"ApplyHistoryViewport");
                 Call(ensembles,"RenderSeries");
+                CheckCursorMatchesExactDate(anchoredDate,expectedCount,
+                    $"{(pinned?"pinned":"hover")} boundary zoom to {expectedCount}");
                 double currentCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
                 Check((int)Math.Round(historySlider.Value)==inputs.Count-expectedCount,
                     $"Right history edge was not clamped at {expectedCount} bars");
@@ -292,12 +316,11 @@ internal static class Program
                     $"Cursor did not move right after reaching history end at {expectedCount} bars");
                 previousCursorX=currentCursorX;
             }
-            double boundaryCursorX=previousCursorX;
             IReadOnlyList<DateTime> zoomedDates=Field<IReadOnlyList<DateTime>>(ensembles,"_dates");
-            double lastCoordinate=zoomedDates.Count-1;
-            double lastCoordinateFraction=lastCoordinate/Field<double>(ensembles,"_slots");
-            Check(lastCoordinateFraction>0.98,
-                $"The last real bar left an artificial right-side gap: {lastCoordinateFraction:P1}");
+            int futureIndex=Field<int>(ensembles,"_futureDateIndex");
+            if(futureIndex>=0)
+                Check(Field<double>(ensembles,"_slots")>zoomedDates.Count-1,
+                    "The true history end must retain its forecast gap and right-axis reserve");
 
             foreach(int expectedCount in new[]{384,256,192,128,96})
             {
@@ -306,10 +329,8 @@ internal static class Program
                 Call(ensembles,"RenderSeries");
                 Check(Field<int>(surface,"_visibleBarCount")==expectedCount,
                     $"Cursor zoom did not return to {expectedCount} bars");
-                double currentCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
-                Check(Math.Abs(currentCursorX-boundaryCursorX)<6.0,
-                    $"Cursor drifted while zooming back from the right boundary at {expectedCount} bars: " +
-                    $"expected {boundaryCursorX:F2}, actual {currentCursorX:F2}");
+                CheckCursorMatchesExactDate(anchoredDate,expectedCount,
+                    $"{(pinned?"pinned":"hover")} reverse zoom to {expectedCount}");
                 Check((int)Math.Round(historySlider.Value)<inputs.Count-expectedCount,
                     $"Zoom-in incorrectly remained locked to the right edge at {expectedCount} bars");
             }
@@ -319,21 +340,65 @@ internal static class Program
             Call(ensembles,"RenderSeries");
             Check(Field<int>(surface,"_visibleBarCount")==128,
                 "Plus button did not advance 96→128 bars");
-            double plusCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
-            Check(Math.Abs(plusCursorX-boundaryCursorX)<6.0,
-                "Plus button did not retain the cursor anchor");
+            CheckCursorMatchesExactDate(anchoredDate,128,"plus button 96→128");
             Call(surface,"DecreaseVisibleBarsClick",null,new RoutedEventArgs());
             Call(surface,"ApplyHistoryViewport");
             Call(ensembles,"RenderSeries");
             Check(Field<int>(surface,"_visibleBarCount")==96,
                 "Minus button did not return 128→96 bars");
-            double minusCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
-            Check(Math.Abs(minusCursorX-boundaryCursorX)<6.0,
-                "Minus button did not retain the cursor anchor");
+            CheckCursorMatchesExactDate(anchoredDate,96,"minus button 128→96");
         }
 
         VerifyCursorAnchoredZoom(true);
         VerifyCursorAnchoredZoom(false);
+
+        void VerifyLastBarSequence(bool pinned)
+        {
+            Call(surface,"SetCursorPinned",false);
+            Call(surface,"SetExactVisibleBarCount",32);
+            historySlider.Value=historySlider.Maximum;
+            Call(surface,"ApplyHistoryViewport");
+            Set(surface,"_cursorDate",(DateTime?)inputs[^1].Date);
+            Call(surface,"ApplyCursorValues",inputs[^1].Date);
+            Call(surface,"SetCursorPinned",pinned);
+            Call(ensembles,"RenderSeries");
+            CheckCursorMatchesExactDate(inputs[^1].Date,32,
+                $"last bar initial {(pinned?"pinned":"hover")} 32");
+            foreach(int expectedCount in new[]{48,64,48,32,24,16,12,8})
+            {
+                int direction=expectedCount>Field<int>(surface,"_visibleBarCount") ? 1 : -1;
+                Call(surface,"ZoomVisibleBarsAtCursor",direction);
+                Call(surface,"ApplyHistoryViewport");
+                Call(ensembles,"RenderSeries");
+                Check(Field<int>(surface,"_visibleBarCount")==expectedCount,
+                    $"Last-bar sequence did not reach {expectedCount} bars");
+                CheckCursorMatchesExactDate(inputs[^1].Date,expectedCount,
+                    $"last bar {(pinned?"pinned":"hover")} at {expectedCount}");
+            }
+        }
+
+        VerifyLastBarSequence(true);
+        VerifyLastBarSequence(false);
+
+        Call(surface,"SetCursorPinned",false);
+        Call(surface,"SetExactVisibleBarCount",32);
+        historySlider.Value=100;
+        Call(surface,"ApplyHistoryViewport");
+        DateTime interiorLastDate=inputs[131].Date;
+        Set(surface,"_cursorDate",(DateTime?)interiorLastDate);
+        Call(surface,"ApplyCursorValues",interiorLastDate);
+        Call(ensembles,"RenderSeries");
+        CheckCursorMatchesExactDate(interiorLastDate,32,"interior 32-bar viewport");
+        Check(Field<int>(ensembles,"_futureDateIndex")==-1,
+            "Interior history unexpectedly contains a forecast date");
+        IReadOnlyList<DateTime> interiorDates=Field<IReadOnlyList<DateTime>>(ensembles,"_dates");
+        Check(Math.Abs(Field<double>(ensembles,"_slots")-(interiorDates.Count-1))<0.000001,
+            "Interior history retains artificial right-side slots");
+        double interiorRightX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
+        Check(Math.Abs(interiorRightX-(Field<double>(ensembles,"_plotLeft")+
+              Field<double>(ensembles,"_plotWidth")))<0.001,
+            "The final interior bar does not use the rightmost data coordinate");
+
         Call(surface,"SetCursorPinned",false);
         Call(surface,"SetExactVisibleBarCount",inputs.Count);
         Call(surface,"ApplyHistoryViewport");

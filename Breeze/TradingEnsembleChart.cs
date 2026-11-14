@@ -19,6 +19,66 @@ internal sealed class TradingEnsembleChart : Border
     private const double PanelHeaderHeight = TradingPaneLayout.HeaderHeight;
     private const double PanelBottomInset = 8.0;
     internal const double BaseClassificationThreshold = 50.0;
+
+    private readonly struct HorizontalTransform
+    {
+        private readonly double _left;
+        private readonly double _width;
+        private readonly int _dateCount;
+        private readonly int _futureDateIndex;
+        private readonly int _futureGapSlots;
+
+        public HorizontalTransform(double left, double width, int dateCount,
+            int futureDateIndex, int futureGapSlots, int rightPaddingSlots)
+        {
+            _left = left;
+            _width = width;
+            _dateCount = dateCount;
+            _futureDateIndex = futureDateIndex;
+            _futureGapSlots = futureGapSlots;
+            Slots = Math.Max(1.0, dateCount - 1 + rightPaddingSlots +
+                (futureDateIndex >= 0 ? futureGapSlots : 0));
+        }
+
+        public double Slots { get; }
+        public bool IsUsable => _dateCount > 0 && _width > 0;
+
+        public double CoordinateForIndex(int index) =>
+            index + (_futureDateIndex >= 0 && index >= _futureDateIndex
+                ? _futureGapSlots
+                : 0);
+
+        public double IndexToX(int index) =>
+            _left + _width * CoordinateForIndex(index) / Slots;
+
+        public int XToNearestIndex(double x)
+        {
+            double relative = Math.Clamp((x - _left) / _width, 0.0, 1.0);
+            double coordinate = relative * Slots;
+            int low = 0;
+            int high = _dateCount - 1;
+            while (low <= high)
+            {
+                int middle = low + (high - low) / 2;
+                double candidate = CoordinateForIndex(middle);
+                if (Math.Abs(candidate - coordinate) < 0.000001)
+                    return middle;
+                if (candidate < coordinate)
+                    low = middle + 1;
+                else
+                    high = middle - 1;
+            }
+            if (low <= 0)
+                return 0;
+            if (low >= _dateCount)
+                return _dateCount - 1;
+            return Math.Abs(CoordinateForIndex(low - 1) - coordinate) <=
+                   Math.Abs(CoordinateForIndex(low) - coordinate)
+                ? low - 1
+                : low;
+        }
+    }
+
     private static readonly Brush PanelBackgroundBrush =
         new SolidColorBrush(Color.FromRgb(255, 252, 244));
     private static readonly Brush PanelBorderBrush =
@@ -64,6 +124,7 @@ internal sealed class TradingEnsembleChart : Border
     private int _recentPerformanceBars = 150;
     private bool _showPrice = true, _showCandles = true;
     private double _plotLeft, _plotTop, _plotWidth, _plotHeight, _slots = 1.0;
+    private HorizontalTransform _horizontalTransform;
     private int _futureDateIndex = -1;
     private DateTime? _lastVisibleRealDate;
     private readonly double[] _dividerYs = new double[3];
@@ -316,6 +377,8 @@ internal sealed class TradingEnsembleChart : Border
         CloseActiveLineHint();
         _canvas.Children.Clear();
         _cursorLine = null;
+        _horizontalTransform = default;
+        _slots = 1.0;
 
         var selected = SelectedSeries().ToList();
         if (selected.Count == 0)
@@ -397,9 +460,11 @@ internal sealed class TradingEnsembleChart : Border
         _plotTop = pricePlotTop;
         _plotWidth = width;
         _plotHeight = activePlotTop + activePlotHeight - pricePlotTop;
-        _slots = Math.Max(1, _dates.Count - 1 + RightPaddingSlots +
-            (_futureDateIndex >= 0 ? FutureGapSlots : 0));
-        double X(int index) => left + width * DataCoordinate(index) / _slots;
+        int rightPaddingSlots = latestBarVisible ? RightPaddingSlots : 0;
+        _horizontalTransform = new HorizontalTransform(left, width, _dates.Count,
+            _futureDateIndex, FutureGapSlots, rightPaddingSlots);
+        _slots = _horizontalTransform.Slots;
+        double X(int index) => _horizontalTransform.IndexToX(index);
 
         double panelWidth = Math.Max(1, ActualWidth - PanelInset * 2);
         DrawPanelFrame(PanelInset, panelWidth, priceTop, priceHeight);
@@ -1496,51 +1561,41 @@ internal sealed class TradingEnsembleChart : Border
             Cursor = IsOverPaneDivider(e.GetPosition(this)) ? Cursors.SizeNS : null;
         if (_resizeDivider >= 0)
             return;
-        if (_cursorPinned || _dates.Count == 0 || _plotWidth <= 0) return;
-        double relative = Math.Clamp((e.GetPosition(_canvas).X - _plotLeft) / _plotWidth, 0, 1);
-        double coordinate = relative * _slots;
-        int index = FindNearestCoordinateIndex(coordinate);
+        if (_cursorPinned || _dates.Count == 0 || !_horizontalTransform.IsUsable) return;
+        int index = _horizontalTransform.XToNearestIndex(e.GetPosition(_canvas).X);
         CursorDateChanged?.Invoke(_dates[index]);
     }
 
     private void DrawCursor()
     {
         if (_cursorLine is not null) _canvas.Children.Remove(_cursorLine); _cursorLine = null;
-        if (!_cursorDate.HasValue || _dates.Count == 0 || _plotWidth <= 0 || _plotHeight <= 0) return;
-        int index = FindNearestDateIndex(_dates, _cursorDate.Value);
-        double x = _plotLeft + _plotWidth * DataCoordinate(index) / _slots;
+        if (!_cursorDate.HasValue || _dates.Count == 0 ||
+            !_horizontalTransform.IsUsable || _plotHeight <= 0) return;
+        int index = FindExactDateIndex(_dates, _cursorDate.Value);
+        if (index < 0) return;
+        double x = _horizontalTransform.IndexToX(index);
         _cursorLine = new Line { X1=x, X2=x, Y1=_plotTop, Y2=_plotTop+_plotHeight,
             Stroke=ChartCursorStyle.Stroke(_cursorPinned, Brushes.Black), StrokeThickness=ChartCursorStyle.Thickness(_cursorPinned, 1.1),
             Opacity=ChartCursorStyle.Opacity(_cursorPinned, .85), IsHitTestVisible=false };
         Panel.SetZIndex(_cursorLine, 1000); _canvas.Children.Add(_cursorLine);
     }
 
-    private double DataCoordinate(int index) =>
-        index + (_futureDateIndex >= 0 && index >= _futureDateIndex ? FutureGapSlots : 0);
-
-    private int FindNearestCoordinateIndex(double coordinate)
+    private static int FindExactDateIndex(IReadOnlyList<DateTime> dates, DateTime date)
     {
         int low = 0;
-        int high = _dates.Count - 1;
+        int high = dates.Count - 1;
         while (low <= high)
         {
             int middle = low + (high - low) / 2;
-            double candidate = DataCoordinate(middle);
-            if (Math.Abs(candidate - coordinate) < 0.000001)
+            DateTime candidate = dates[middle];
+            if (candidate == date)
                 return middle;
-            if (candidate < coordinate)
+            if (candidate < date)
                 low = middle + 1;
             else
                 high = middle - 1;
         }
-        if (low <= 0)
-            return 0;
-        if (low >= _dates.Count)
-            return _dates.Count - 1;
-        return Math.Abs(DataCoordinate(low - 1) - coordinate) <=
-               Math.Abs(DataCoordinate(low) - coordinate)
-            ? low - 1
-            : low;
+        return -1;
     }
 
     private static int FindNearestDateIndex(IReadOnlyList<DateTime> dates, DateTime date)
