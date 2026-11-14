@@ -9,6 +9,7 @@ namespace BreezeVL;
 
 internal sealed class ZweigChart : Border
 {
+    private const int RightPaddingSlots = 2;
     private readonly Canvas _canvas = new();
     private PriceSeries? _priceSeries;
     private ZweigSeries? _series;
@@ -33,6 +34,9 @@ internal sealed class ZweigChart : Border
     private double _dividerCenterY;
     private double _dividerOffset;
     private bool _paneResizeActive;
+    private double _leadingViewportSlots;
+    private double _trailingViewportSlots;
+    private double _horizontalSlots = 1.0;
 
     public event Action<DateTime>? CursorDateChanged;
 
@@ -62,7 +66,14 @@ internal sealed class ZweigChart : Border
     public void SetShowCandles(bool showCandles) { _showCandles = showCandles; if (IsVisible) RenderSeries(); }
     public void SetHoldConfidence(HoldConfidenceSeries? series) { _holdConfidence = series; if (IsVisible) RenderSeries(); }
     public void SetShowHoldConfidence(bool show) { _showHoldConfidence = show; if (IsVisible) RenderSeries(); }
-    public void SetViewport(DateTime start, DateTime end) { _viewportStart = start; _viewportEnd = end; if (IsVisible) RenderSeries(); }
+    public void SetViewport(DateTime start, DateTime end, double leadingSlots = 0, double trailingSlots = 0)
+    {
+        _viewportStart = start;
+        _viewportEnd = end;
+        _leadingViewportSlots = Math.Max(0.0, leadingSlots);
+        _trailingViewportSlots = Math.Max(0.0, trailingSlots);
+        if (IsVisible) RenderSeries();
+    }
     public void SetCursorDate(DateTime? date) { _cursorDate = date; if (IsVisible) DrawCursor(); }
     public void SetCursorPinned(bool pinned) { if (_cursorPinned == pinned) return; _cursorPinned = pinned; if (IsVisible) DrawCursor(); }
     public void Refresh() => RenderSeries();
@@ -125,9 +136,11 @@ internal sealed class ZweigChart : Border
         _dividerOffset = paneGap - 5.5;
         _dividerCenterY = zbtTop - 5.5;
         _fullPlotHeight = zbtTop + zbtHeight - _top;
-        double slots = Math.Max(1, _rendered.Count - 1);
+        double slots = Math.Max(1, _leadingViewportSlots + _rendered.Count - 1 +
+            _trailingViewportSlots + RightPaddingSlots);
+        _horizontalSlots = slots;
         double slotWidth = _width / slots;
-        double X(int index) => _left + _width * index / slots;
+        double X(int index) => _left + _width * (_leadingViewportSlots + index) / slots;
 
         double priceMin = _rendered.Min(item => item.Price.Low);
         double priceMax = _rendered.Max(item => item.Price.High);
@@ -323,7 +336,8 @@ internal sealed class ZweigChart : Border
         if (_cursorPinned || _rendered.Count == 0 || _width <= 0)
             return;
         double x = Math.Clamp(e.GetPosition(_canvas).X, _left, _left + _width);
-        int index = Math.Clamp((int)Math.Round((x - _left) / _width * (_rendered.Count - 1)), 0, _rendered.Count - 1);
+        int index = Math.Clamp((int)Math.Round((x - _left) / _width * _horizontalSlots -
+            _leadingViewportSlots), 0, _rendered.Count - 1);
         _cursorDate = _rendered[index].Zweig.Date;
         DrawCursor();
         CursorDateChanged?.Invoke(_cursorDate.Value);
@@ -336,7 +350,7 @@ internal sealed class ZweigChart : Border
         if (!_cursorDate.HasValue || _rendered.Count == 0 || _width <= 0)
             return;
         int index = FindNearestIndex(_rendered, _cursorDate.Value);
-        double x = _left + _width * index / Math.Max(1, _rendered.Count - 1);
+        double x = _left + _width * (_leadingViewportSlots + index) / _horizontalSlots;
         _cursorLine = new Line
         {
             X1 = x, X2 = x, Y1 = _top, Y2 = _top + _fullPlotHeight,

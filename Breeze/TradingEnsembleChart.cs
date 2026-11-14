@@ -48,6 +48,8 @@ internal sealed class TradingEnsembleChart : Border
         new Dictionary<DateTime, TradingActivePosition>();
     private DateTime? _viewportStart;
     private DateTime? _viewportEnd;
+    private double _leadingViewportSlots;
+    private double _trailingViewportSlots;
     private DateTime? _cursorDate;
     private IReadOnlyList<DateTime> _dates = [];
     private Line? _cursorLine;
@@ -188,7 +190,14 @@ internal sealed class TradingEnsembleChart : Border
     }
     public void SetShowPrice(bool show) { _showPrice = show; if (IsVisible) RenderSeries(); }
     public void SetShowCandles(bool show) { _showCandles = show; if (IsVisible) RenderSeries(); }
-    public void SetViewport(DateTime start, DateTime end) { _viewportStart = start; _viewportEnd = end; if (IsVisible) RenderSeries(); }
+    public void SetViewport(DateTime start, DateTime end, double leadingSlots = 0, double trailingSlots = 0)
+    {
+        _viewportStart = start;
+        _viewportEnd = end;
+        _leadingViewportSlots = Math.Max(0.0, leadingSlots);
+        _trailingViewportSlots = Math.Max(0.0, trailingSlots);
+        if (IsVisible) RenderSeries();
+    }
     public void SetCursorDate(DateTime? date) { _cursorDate = date; if (IsVisible) DrawCursor(); }
     public void SetCursorPinned(bool pinned) { _cursorPinned = pinned; if (IsVisible) DrawCursor(); }
     public void Refresh() => RenderSeries();
@@ -370,8 +379,12 @@ internal sealed class TradingEnsembleChart : Border
         _plotTop = pricePlotTop;
         _plotWidth = width;
         _plotHeight = activePlotTop + activePlotHeight - pricePlotTop;
-        _slots = Math.Max(1, _dates.Count - 1 + RightPaddingSlots +
-            (_futureDateIndex >= 0 ? FutureGapSlots : 0));
+        int futureSlots = _futureDateIndex >= 0
+            ? _dates.Count - _futureDateIndex + FutureGapSlots
+            : 0;
+        double unusedTrailingSlots = Math.Max(0.0, _trailingViewportSlots - futureSlots);
+        _slots = Math.Max(1, _leadingViewportSlots + _dates.Count - 1 + RightPaddingSlots +
+            (_futureDateIndex >= 0 ? FutureGapSlots : 0) + unusedTrailingSlots);
         double X(int index) => left + width * DataCoordinate(index) / _slots;
 
         double panelWidth = Math.Max(1, ActualWidth - PanelInset * 2);
@@ -1380,7 +1393,8 @@ internal sealed class TradingEnsembleChart : Border
     }
 
     private double DataCoordinate(int index) =>
-        index + (_futureDateIndex >= 0 && index >= _futureDateIndex ? FutureGapSlots : 0);
+        _leadingViewportSlots + index +
+        (_futureDateIndex >= 0 && index >= _futureDateIndex ? FutureGapSlots : 0);
 
     private void DrawScaleLabels(string text, double y)
     {

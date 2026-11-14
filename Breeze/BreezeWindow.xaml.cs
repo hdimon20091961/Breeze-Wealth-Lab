@@ -263,6 +263,9 @@ public partial class BreezeWindow : ChildWindow
     private string _tradingAnalysisReportText = string.Empty;
     private static readonly object DirectoryTreePlaceholder = new();
     private int _visibleBarCount = DefaultVisibleBarCount;
+    private double _viewportLeadingBlankSlots;
+    private double _viewportTrailingBlankSlots;
+    private double? _pinnedZoomAnchorFraction;
     private DateTime? _cursorDate;
     private bool _cursorPinned;
     private bool _horizontalDragCursorActive;
@@ -900,6 +903,7 @@ public partial class BreezeWindow : ChildWindow
     private void ConfigureHistorySlider(BreadthSeries master)
     {
         _viewportMaster = master;
+        ClearViewportBlankSlots();
         _visibleBarCount = Math.Min(DefaultVisibleBarCount, Math.Max(1, master.Points.Count));
         int maximumStart = Math.Max(0, master.Points.Count - _visibleBarCount);
         HistorySlider.Maximum = maximumStart;
@@ -1042,6 +1046,8 @@ public partial class BreezeWindow : ChildWindow
 
         if (_cursorPinned)
             SetCursorPinned(false);
+
+        ClearViewportBlankSlots();
 
         _isPanning = true;
         _panStartPoint = e.GetPosition(BreadthTabs);
@@ -5126,10 +5132,11 @@ public partial class BreezeWindow : ChildWindow
             return;
         int pointCount = _viewportMaster.Points.Count;
         int oldStart = Math.Clamp((int)Math.Round(HistorySlider.Value), 0, Math.Max(0, pointCount - 1));
-        int oldEnd = Math.Min(pointCount - 1, oldStart + _visibleBarCount - 1);
+        int oldEnd = GetViewportEndIndex(oldStart, pointCount);
         if (newCount == _visibleBarCount)
             return;
 
+        ClearViewportBlankSlots();
         _visibleBarCount = newCount;
         int maximumStart = Math.Max(0, pointCount - _visibleBarCount);
         int newStart = Math.Clamp(oldEnd - _visibleBarCount + 1, 0, maximumStart);
@@ -5147,12 +5154,42 @@ public partial class BreezeWindow : ChildWindow
 
         int pointCount = _viewportMaster.Points.Count;
         int currentStart = Math.Clamp((int)Math.Round(HistorySlider.Value), 0, Math.Max(0, pointCount - 1));
-        int currentEnd = Math.Min(pointCount - 1, currentStart + _visibleBarCount - 1);
-        bool keepRightEdge = currentEnd >= pointCount - 1;
+        int currentEnd = GetViewportEndIndex(currentStart, pointCount);
+        int currentRealCount = currentEnd - currentStart + 1;
+        bool keepRightEdge = currentEnd >= pointCount - 1 && _viewportTrailingBlankSlots < 0.000001;
         int newCount = AdjacentVisibleBarCount(_visibleBarCount, direction, pointCount);
         if (newCount == _visibleBarCount)
             return;
 
+        if (_cursorPinned && _cursorDate.HasValue)
+        {
+            int anchorIndex = Enumerable.Range(0, pointCount)
+                .MinBy(index => Math.Abs((_viewportMaster.Points[index].Date - _cursorDate.Value).Ticks));
+            double pinnedAnchorFraction = _pinnedZoomAnchorFraction ??
+                CapturePinnedZoomAnchorFraction(anchorIndex, currentStart, currentRealCount);
+            _pinnedZoomAnchorFraction = pinnedAnchorFraction;
+
+            double anchorOffset = pinnedAnchorFraction * (newCount + 1);
+            double virtualStart = anchorIndex - anchorOffset;
+            double virtualEnd = virtualStart + newCount - 1;
+            int pinnedStart = Math.Clamp((int)Math.Ceiling(virtualStart - 0.0000001), 0, pointCount - 1);
+            int newEnd = Math.Clamp((int)Math.Floor(virtualEnd + 0.0000001), 0, pointCount - 1);
+            _viewportLeadingBlankSlots = pinnedStart - virtualStart;
+            _viewportTrailingBlankSlots = virtualEnd - newEnd;
+            if (newEnd < pinnedStart)
+                return;
+
+            _visibleBarCount = newCount;
+            int standardMaximumStart = Math.Max(0, pointCount - newCount);
+            HistorySlider.Maximum = Math.Max(standardMaximumStart, pinnedStart);
+            double pinnedOldSliderValue = HistorySlider.Value;
+            HistorySlider.Value = pinnedStart;
+            if (Math.Abs(pinnedOldSliderValue - pinnedStart) < 0.01)
+                ApplyHistoryViewport();
+            return;
+        }
+
+        ClearViewportBlankSlots();
         double anchorFraction = 0.5;
         if (_cursorDate.HasValue && currentEnd > currentStart)
         {
@@ -5160,7 +5197,6 @@ public partial class BreezeWindow : ChildWindow
                 .MinBy(index => Math.Abs((_viewportMaster.Points[index].Date - _cursorDate.Value).Ticks));
             anchorFraction = Math.Clamp((anchorIndex - currentStart) / (double)(currentEnd - currentStart), 0.0, 1.0);
         }
-
         int maximumStart = Math.Max(0, pointCount - newCount);
         int anchorIndexForViewport = currentStart + (int)Math.Round(anchorFraction * Math.Max(0, currentEnd - currentStart));
         int newStart = keepRightEdge
@@ -5269,6 +5305,19 @@ public partial class BreezeWindow : ChildWindow
             ApplyCursorValues(pending);
         }
         _cursorPinned = pinned;
+        if (pinned && _cursorDate.HasValue && _viewportMaster is { Points.Count: > 0 })
+        {
+            int pointCount = _viewportMaster.Points.Count;
+            int start = Math.Clamp((int)Math.Round(HistorySlider.Value), 0, pointCount - 1);
+            int realCount = GetViewportEndIndex(start, pointCount) - start + 1;
+            int anchor = Enumerable.Range(0, pointCount)
+                .MinBy(index => Math.Abs((_viewportMaster.Points[index].Date - _cursorDate.Value).Ticks));
+            _pinnedZoomAnchorFraction = CapturePinnedZoomAnchorFraction(anchor, start, realCount);
+        }
+        else if (!pinned)
+        {
+            _pinnedZoomAnchorFraction = null;
+        }
         foreach (BreadthChart chart in AllCharts)
             chart.SetCursorPinned(pinned);
         OverviewAtrpChart.SetCursorPinned(pinned);
@@ -5319,7 +5368,7 @@ public partial class BreezeWindow : ChildWindow
             return false;
 
         int startIndex = Math.Clamp((int)Math.Round(HistorySlider.Value), 0, Math.Max(0, _viewportMaster.Points.Count - 1));
-        int endIndex = Math.Min(_viewportMaster.Points.Count - 1, startIndex + _visibleBarCount - 1);
+        int endIndex = GetViewportEndIndex(startIndex, _viewportMaster.Points.Count);
         start = _viewportMaster.Points[startIndex].Date;
         end = _viewportMaster.Points[endIndex].Date;
         return true;
@@ -5329,27 +5378,50 @@ public partial class BreezeWindow : ChildWindow
     {
         if (!TryGetHistoryViewport(out DateTime start, out DateTime end)) return;
 
-        Sp200Chart.SetViewport(start, end);
-        Sp100Chart.SetViewport(start, end);
-        Sp50Chart.SetViewport(start, end);
-        Nasdaq100Chart.SetViewport(start, end);
-        OverviewCombinedChart.SetViewport(start, end);
-        OverviewAtrpChart.SetViewport(start, end);
-        FuzzyChart.SetViewport(start, end);
-        TitanicChart.SetViewport(start, end);
-        ZweigChart.SetViewport(start, end);
-        TradingEnsembleChart.SetViewport(start, end);
-        SentimentSpChart.SetViewport(start, end);
-        SentimentIndicatorChart.SetViewport(start, end);
-        MarketSetupSpChart.SetViewport(start, end);
-        MarketSetupIndicatorChart.SetViewport(start, end);
-        MarketSetupAtrpChart.SetViewport(start, end);
-        ContangoSpChart.SetViewport(start, end);
-        ContangoSvxyChart.SetViewport(start, end);
-        ContangoMyRsiChart.SetViewport(start, end);
+        double leading = _viewportLeadingBlankSlots;
+        double trailing = _viewportTrailingBlankSlots;
+        Sp200Chart.SetViewport(start, end, leading, trailing);
+        Sp100Chart.SetViewport(start, end, leading, trailing);
+        Sp50Chart.SetViewport(start, end, leading, trailing);
+        Nasdaq100Chart.SetViewport(start, end, leading, trailing);
+        OverviewCombinedChart.SetViewport(start, end, leading, trailing);
+        OverviewAtrpChart.SetViewport(start, end, leading, trailing);
+        FuzzyChart.SetViewport(start, end, leading, trailing);
+        TitanicChart.SetViewport(start, end, leading, trailing);
+        ZweigChart.SetViewport(start, end, leading, trailing);
+        TradingEnsembleChart.SetViewport(start, end, leading, trailing);
+        SentimentSpChart.SetViewport(start, end, leading, trailing);
+        SentimentIndicatorChart.SetViewport(start, end, leading, trailing);
+        MarketSetupSpChart.SetViewport(start, end, leading, trailing);
+        MarketSetupIndicatorChart.SetViewport(start, end, leading, trailing);
+        MarketSetupAtrpChart.SetViewport(start, end, leading, trailing);
+        ContangoSpChart.SetViewport(start, end, leading, trailing);
+        ContangoSvxyChart.SetViewport(start, end, leading, trailing);
+        ContangoMyRsiChart.SetViewport(start, end, leading, trailing);
         if (!VisibleBarsText.IsKeyboardFocusWithin)
             VisibleBarsText.Text = _visibleBarCount.ToString(CultureInfo.InvariantCulture);
         VisibleRangeText.Text = $"{start:yyyy-MM-dd} — {end:yyyy-MM-dd}";
+    }
+
+    private double CapturePinnedZoomAnchorFraction(int anchorIndex, int startIndex, int realCount)
+    {
+        double slots = Math.Max(1.0,
+            _viewportLeadingBlankSlots + realCount - 1 + _viewportTrailingBlankSlots + 2);
+        double coordinate = _viewportLeadingBlankSlots + anchorIndex - startIndex;
+        return Math.Clamp(coordinate / slots, 0.0, 1.0);
+    }
+
+    private int GetViewportEndIndex(int startIndex, int pointCount)
+    {
+        double virtualStart = startIndex - _viewportLeadingBlankSlots;
+        int endIndex = (int)Math.Floor(virtualStart + _visibleBarCount - 1 + 0.0000001);
+        return Math.Clamp(endIndex, startIndex, Math.Max(startIndex, pointCount - 1));
+    }
+
+    private void ClearViewportBlankSlots()
+    {
+        _viewportLeadingBlankSlots = 0;
+        _viewportTrailingBlankSlots = 0;
     }
 
     private void SetPlaceholders()

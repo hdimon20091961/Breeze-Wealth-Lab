@@ -29,6 +29,8 @@ internal sealed class SentimentChart : Border
     private double _plotWidth;
     private double _plotHeight;
     private double _horizontalSlots = 1.0;
+    private double _leadingViewportSlots;
+    private double _trailingViewportSlots;
 
     public event Action<DateTime>? CursorDateChanged;
 
@@ -88,10 +90,12 @@ internal sealed class SentimentChart : Border
         if (IsVisible) RenderSeries();
     }
 
-    public void SetViewport(DateTime start, DateTime end)
+    public void SetViewport(DateTime start, DateTime end, double leadingSlots = 0, double trailingSlots = 0)
     {
         _viewportStart = start;
         _viewportEnd = end;
+        _leadingViewportSlots = Math.Max(0.0, leadingSlots);
+        _trailingViewportSlots = Math.Max(0.0, trailingSlots);
         if (IsVisible)
             RenderSeries();
     }
@@ -167,8 +171,9 @@ internal sealed class SentimentChart : Border
         double width = Math.Max(1.0, _canvas.ActualWidth - left - right);
         double height = Math.Max(1.0, _canvas.ActualHeight - top - bottom);
         double rightAxisX = left + width;
-        double slots = Math.Max(1.0, _renderedPoints.Count - 1 + RightPaddingSlots);
-        double X(int index) => left + width * index / slots;
+        double slots = Math.Max(1.0, _leadingViewportSlots + _renderedPoints.Count - 1 +
+            _trailingViewportSlots + RightPaddingSlots);
+        double X(int index) => left + width * (_leadingViewportSlots + index) / slots;
         double[] visibleValues = SentimentIndicatorCatalog.All
             .Where(_selected.Contains)
             .SelectMany(indicator => _renderedPoints.Select(point => point.Value(indicator)))
@@ -342,7 +347,8 @@ internal sealed class SentimentChart : Border
         if (_cursorPinned || _renderedPoints.Count == 0 || _plotWidth <= 0.0)
             return;
         double relative = Math.Clamp((e.GetPosition(_canvas).X - _plotLeft) / _plotWidth, 0.0, 1.0);
-        int index = Math.Clamp((int)Math.Round(relative * _horizontalSlots), 0, _renderedPoints.Count - 1);
+        int index = Math.Clamp((int)Math.Round(relative * _horizontalSlots - _leadingViewportSlots),
+            0, _renderedPoints.Count - 1);
         CursorDateChanged?.Invoke(_renderedPoints[index].Date);
     }
 
@@ -355,7 +361,7 @@ internal sealed class SentimentChart : Border
             return;
 
         int index = FindNearestIndex(_renderedPoints, _cursorDate.Value);
-        double x = _plotLeft + _plotWidth * index / _horizontalSlots;
+        double x = _plotLeft + _plotWidth * (_leadingViewportSlots + index) / _horizontalSlots;
         _cursorLine = new Line
         {
             X1 = x,

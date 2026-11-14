@@ -236,6 +236,43 @@ internal static class Program
         Call(surface,"SetExactVisibleBarCount",200);
         Frame("ensemble_expanded",1500,920,ensembles);
         var canvas=Field<Canvas>(ensembles,"_canvas");
+
+        // A pinned cursor must retain its exact screen X even after an anchored zoom reaches
+        // the last available date and needs virtual empty slots beyond the history boundary.
+        Call(surface,"SetCursorPinned",false);
+        Call(surface,"SetExactVisibleBarCount",96);
+        var historySlider=Field<Slider>(surface,"HistorySlider");
+        int anchoredStart=inputs.Count-176;
+        historySlider.Maximum=Math.Max(historySlider.Maximum,anchoredStart);
+        historySlider.Value=anchoredStart;
+        Call(surface,"ApplyHistoryViewport");
+        DateTime anchoredDate=inputs[anchoredStart+39].Date;
+        Set(surface,"_cursorDate",(DateTime?)anchoredDate);
+        Call(surface,"ApplyCursorValues",anchoredDate);
+        Call(surface,"SetCursorPinned",true);
+        Call(ensembles,"RenderSeries");
+        double pinnedCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
+        foreach(int expectedCount in new[]{128,192,256,384,512})
+        {
+            Call(surface,"ZoomVisibleBarsAtCursor",1);
+            Call(surface,"ApplyHistoryViewport");
+            Call(ensembles,"RenderSeries");
+            Check(Field<int>(surface,"_visibleBarCount")==expectedCount,
+                $"Pinned zoom did not advance to {expectedCount} bars");
+            double currentCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
+            Check(Math.Abs(currentCursorX-pinnedCursorX)<0.05,
+                $"Pinned cursor shifted at {expectedCount} bars: {pinnedCursorX:F3} -> {currentCursorX:F3}");
+        }
+        Check(Field<double>(surface,"_viewportTrailingBlankSlots")>0.0,
+            "Pinned zoom did not create virtual slots after crossing the latest history date");
+        Call(surface,"SetCursorPinned",false);
+        Call(surface,"SetExactVisibleBarCount",200);
+        Call(surface,"ApplyHistoryViewport");
+        Set(surface,"_cursorDate",(DateTime?)date);
+        Call(surface,"ApplyCursorValues",date);
+        Call(surface,"SetCursorPinned",true);
+        Call(ensembles,"RenderSeries");
+
         var recentBoundary=canvas.Children.OfType<System.Windows.Shapes.Rectangle>()
             .SingleOrDefault(rectangle=>System.Windows.Automation.AutomationProperties.GetName(rectangle)==
                 "Recent trading bars boundary");
