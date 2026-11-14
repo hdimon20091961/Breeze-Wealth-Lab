@@ -76,6 +76,7 @@ public partial class BreezeWindow : ChildWindow
     public BreezeWindow()
     {
         InitializeComponent();
+        UpdateNumericFieldWidths();
         LoadPersistentLayout();
         Rules2Selector.IsChecked = _layoutState.SelectedScoreModel == "Rules2";
         Rules1Selector.IsChecked = Rules2Selector.IsChecked != true;
@@ -922,6 +923,9 @@ public partial class BreezeWindow : ChildWindow
     private void VisibleBarsLostFocus(object sender, KeyboardFocusChangedEventArgs e) =>
         CommitVisibleBarCount();
 
+    private void VisibleBarsTextChanged(object sender, TextChangedEventArgs e) =>
+        UpdateNumericFieldWidths();
+
     private void VisibleBarsKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
@@ -964,6 +968,7 @@ public partial class BreezeWindow : ChildWindow
             return;
         _tradingPerformanceBars = next;
         TradingPerformanceBarsText.Text = next.ToString(CultureInfo.InvariantCulture);
+        UpdateNumericFieldWidths();
         TradingEnsembleChart.SetRecentPerformanceBars(next);
         UpdateTradingAnalysis(SelectedTradingPackageKeys());
     }
@@ -5422,6 +5427,41 @@ public partial class BreezeWindow : ChildWindow
     {
         _viewportLeadingBlankSlots = 0;
         _viewportTrailingBlankSlots = 0;
+    }
+
+    private void UpdateNumericFieldWidths()
+    {
+        if (VisibleBarsText is not null)
+            VisibleBarsText.Width = NumericFieldWidth(
+                VisibleBarsText.Text, VisibleBarsText.FontFamily, VisibleBarsText.FontStyle,
+                VisibleBarsText.FontWeight, VisibleBarsText.FontStretch, VisibleBarsText.FontSize, 10.0);
+        if (TradingPerformanceBarsText is not null)
+            TradingPerformanceBarsText.Width = NumericFieldWidth(
+                TradingPerformanceBarsText.Text, TradingPerformanceBarsText.FontFamily,
+                TradingPerformanceBarsText.FontStyle, TradingPerformanceBarsText.FontWeight,
+                TradingPerformanceBarsText.FontStretch, TradingPerformanceBarsText.FontSize, 2.0);
+    }
+
+    private static double NumericFieldWidth(
+        string? text,
+        FontFamily fontFamily,
+        FontStyle fontStyle,
+        FontWeight fontWeight,
+        FontStretch fontStretch,
+        double fontSize,
+        double chromeWidth)
+    {
+        int digitCount = Math.Max(1, text?.Count(char.IsDigit) ?? 0);
+        string sample = new('8', digitCount + 1);
+        var formatted = new FormattedText(
+            sample,
+            CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight,
+            new Typeface(fontFamily, fontStyle, fontWeight, fontStretch),
+            fontSize,
+            Brushes.Black,
+            1.0);
+        return Math.Ceiling(formatted.WidthIncludingTrailingWhitespace + chromeWidth);
     }
 
     private void SetPlaceholders()

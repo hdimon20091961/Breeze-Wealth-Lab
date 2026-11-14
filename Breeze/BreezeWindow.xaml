@@ -150,7 +150,7 @@
                                       Background="#C2EDCB" BorderBrush="#86DC97" Margin="0,0,2,0"
                                       ToolTip="Reduce the recent-performance period by 10 trading bars"
                                       Click="DecreaseTradingPerformanceBarsClick"/>
-                        <TextBlock x:Name="TradingPerformanceBarsText" Text="150" Width="42"
+                        <TextBlock x:Name="TradingPerformanceBarsText" Text="150"
                                    Background="#E2F6E6" TextAlignment="Center" VerticalAlignment="Center"
                                    ToolTip="Recent-performance period in trading bars"/>
                         <RepeatButton Content="+" Delay="350" Interval="100" Width="26" Height="22"
@@ -160,9 +160,10 @@
                     </StackPanel>
                     <RepeatButton Content="−" Delay="350" Interval="100" Width="26" Height="22" Margin="0,0,2,0"
                             ToolTip="Предыдущее значение шкалы видимых баров" Click="DecreaseVisibleBarsClick"/>
-                    <TextBox x:Name="VisibleBarsText" Text="48" Width="60" Height="22"
+                    <TextBox x:Name="VisibleBarsText" Text="48" Height="22"
                              TextAlignment="Center" VerticalContentAlignment="Center"
                              ToolTip="Видимые бары: любое целое число от 8 до объёма доступной истории"
+                             TextChanged="VisibleBarsTextChanged"
                              LostKeyboardFocus="VisibleBarsLostFocus" PreviewKeyDown="VisibleBarsKeyDown"/>
                     <RepeatButton Content="+" Delay="350" Interval="100" Width="26" Height="22" Margin="2,0,6,0"
                             ToolTip="Следующее значение шкалы видимых баров" Click="IncreaseVisibleBarsClick"/>

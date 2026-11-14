@@ -45,6 +45,22 @@ internal static class Program
         app.Resources["BlueBackground"]=Brushes.White;
         app.Resources["ContainerBackground"]=Brushes.White;
         var surface=new BreezeWindow();
+        var dynamicVisibleBars=Field<TextBox>(surface,"VisibleBarsText");
+        var dynamicPerformanceBars=Field<TextBlock>(surface,"TradingPerformanceBarsText");
+        dynamicVisibleBars.Text="3017";
+        double fourDigitWidth=dynamicVisibleBars.Width;
+        Check(fourDigitWidth<60,"The four-digit visible-bars field was not narrowed");
+        dynamicVisibleBars.Text="9999";
+        Check(Math.Abs(dynamicVisibleBars.Width-fourDigitWidth)<0.01,
+            "Equal digit counts must keep the same visible-bars width");
+        dynamicVisibleBars.Text="10000";
+        Check(dynamicVisibleBars.Width>fourDigitWidth,
+            "The visible-bars field did not grow when a fifth digit appeared");
+        dynamicVisibleBars.Text="48";
+        dynamicPerformanceBars.Text="150";
+        Call(surface,"UpdateNumericFieldWidths");
+        Check(dynamicPerformanceBars.Width<42,
+            "The three-digit performance-period field was not narrowed");
         // Offscreen preview: no Loaded/provider work, exports or user preference writes.
         Set(surface,"_scoreSelectionReady",false);
         Set(surface,"_tradingEnsembleCalculationStarted",true);
