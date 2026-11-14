@@ -57,7 +57,13 @@ try {
             throw "Build file missing: $($file.Source)"
         }
     }
-    $catalogue = Get-Content -LiteralPath $files[-1].Source -Raw | ConvertFrom-Json
+    $catalogueFile = $files | Where-Object {
+        [System.IO.Path]::GetFileName($_.Source) -eq 'BreezeEventCatalog.json'
+    } | Select-Object -First 1
+    if ($null -eq $catalogueFile) {
+        throw 'BreezeEventCatalog.json is missing from the deployment set.'
+    }
+    $catalogue = Get-Content -LiteralPath $catalogueFile.Source -Raw | ConvertFrom-Json
     if ($catalogue.entries.Count -ne $catalogue.counts.catalogue) {
         throw 'General catalogue entry count is inconsistent.'
     }
