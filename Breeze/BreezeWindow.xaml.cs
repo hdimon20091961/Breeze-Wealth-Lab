@@ -56,9 +56,8 @@ public partial class BreezeWindow : ChildWindow
         ZweigSeries ZweigWorking);
 
     public const string WindowToken = "BreezeVL.MarketBreadth";
-    private const int DefaultVisibleBarCount = 200;
-    private const int MinimumVisibleBarCount = 20;
-    private const int VisibleBarStep = 20;
+    private const int DefaultVisibleBarCount = 48;
+    private const int MinimumVisibleBarCount = 8;
     private const int DefaultTradingPerformanceBars = 150;
     private const int TradingPerformanceBarStep = 10;
     private const int MinimumTradingPerformanceBars = 10;
@@ -239,6 +238,8 @@ public partial class BreezeWindow : ChildWindow
         new Dictionary<string, TradingEnsembleSeries>(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyDictionary<DateTime, IReadOnlyList<double>> _tradingChandelierStops =
         new Dictionary<DateTime, IReadOnlyList<double>>();
+    private IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>> _tradingChandelierStopDetails =
+        new Dictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>>();
     private IReadOnlyDictionary<DateTime, IReadOnlyList<double>> _tradingChandelierExecutions =
         new Dictionary<DateTime, IReadOnlyList<double>>();
     private IReadOnlyDictionary<DateTime, TradingActivePosition> _tradingActualActivePositions =
@@ -253,7 +254,7 @@ public partial class BreezeWindow : ChildWindow
     private bool _tradingInputsReady;
     private string _tradingInputStatus = "Ожидайте завершения общего расчёта.";
     private bool _initialCalculationStarted;
-    private int _tradingForecastDays = 10;
+    private int _tradingForecastDays = 5;
     private int _tradingPerformanceBars = DefaultTradingPerformanceBars;
     private DispatcherTimer? _tradingForecastTimer;
     private bool _tradingGpuDirectoryTreeInitialized;
@@ -909,10 +910,37 @@ public partial class BreezeWindow : ChildWindow
     }
 
     private void DecreaseVisibleBarsClick(object sender, RoutedEventArgs e) =>
-        ChangeVisibleBarCount(-VisibleBarStep);
+        ChangeVisibleBarCount(-1);
 
     private void IncreaseVisibleBarsClick(object sender, RoutedEventArgs e) =>
-        ChangeVisibleBarCount(VisibleBarStep);
+        ChangeVisibleBarCount(1);
+
+    private void VisibleBarsLostFocus(object sender, KeyboardFocusChangedEventArgs e) =>
+        CommitVisibleBarCount();
+
+    private void VisibleBarsKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            CommitVisibleBarCount();
+            VisibleBarsText.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            VisibleBarsText.Text = _visibleBarCount.ToString(CultureInfo.InvariantCulture);
+            VisibleBarsText.SelectAll();
+            e.Handled = true;
+        }
+    }
+
+    private void CommitVisibleBarCount()
+    {
+        if (int.TryParse(VisibleBarsText.Text, NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out int value))
+            SetExactVisibleBarCount(value);
+        VisibleBarsText.Text = _visibleBarCount.ToString(CultureInfo.InvariantCulture);
+    }
 
     private void DecreaseTradingPerformanceBarsClick(object sender, RoutedEventArgs e) =>
         ChangeTradingPerformanceBars(-TradingPerformanceBarStep);
@@ -955,7 +983,7 @@ public partial class BreezeWindow : ChildWindow
         if (FindChartElement(source) is null)
             return;
 
-        ZoomVisibleBarsAtCursor(e.Delta > 0 ? -VisibleBarStep : VisibleBarStep);
+        ZoomVisibleBarsAtCursor(e.Delta > 0 ? -1 : 1);
         e.Handled = true;
     }
 
@@ -1964,11 +1992,13 @@ public partial class BreezeWindow : ChildWindow
         _tradingEnsembleDataGeneration = -1;
         _tradingEnsembles = new Dictionary<string, TradingEnsembleSeries>(StringComparer.OrdinalIgnoreCase);
         _tradingChandelierStops = new Dictionary<DateTime, IReadOnlyList<double>>();
+        _tradingChandelierStopDetails = new Dictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>>();
         _tradingChandelierExecutions = new Dictionary<DateTime, IReadOnlyList<double>>();
         _tradingActualActivePositions = new Dictionary<DateTime, TradingActivePosition>();
         _tradingTargetActivePositions = new Dictionary<DateTime, TradingActivePosition>();
         TradingEnsembleChart?.SetData(_tradingEnsembles, _sp500PriceSeries, _technicalIndicators);
         TradingEnsembleChart?.SetChandelierStops(_tradingChandelierStops);
+        TradingEnsembleChart?.SetChandelierStopDetails(_tradingChandelierStopDetails);
         TradingEnsembleChart?.SetChandelierExecutions(_tradingChandelierExecutions);
         TradingEnsembleChart?.SetActualActivePositions(_tradingActualActivePositions);
         TradingEnsembleChart?.SetTargetActivePositions(_tradingTargetActivePositions);
@@ -2318,8 +2348,9 @@ public partial class BreezeWindow : ChildWindow
         _tradingTargetActivePositions = CalculateTradingTargetActivePositions(selected, activeMode);
         _tradingChandelierStops = CalculateTradingChandelierStops(
             selected, activeMode, out _tradingChandelierExecutions,
-            out _tradingActualActivePositions);
+            out _tradingActualActivePositions, out _tradingChandelierStopDetails);
         TradingEnsembleChart.SetChandelierStops(_tradingChandelierStops);
+        TradingEnsembleChart.SetChandelierStopDetails(_tradingChandelierStopDetails);
         TradingEnsembleChart.SetChandelierExecutions(_tradingChandelierExecutions);
         TradingEnsembleChart.SetActualActivePositions(_tradingActualActivePositions);
         TradingEnsembleChart.SetTargetActivePositions(_tradingTargetActivePositions);
@@ -2526,15 +2557,18 @@ public partial class BreezeWindow : ChildWindow
     private IReadOnlyDictionary<DateTime, IReadOnlyList<double>> CalculateTradingChandelierStops(
         IReadOnlyList<string> selected, TradingActiveMode activeMode,
         out IReadOnlyDictionary<DateTime, IReadOnlyList<double>> executions,
-        out IReadOnlyDictionary<DateTime, TradingActivePosition> activePositions)
+        out IReadOnlyDictionary<DateTime, TradingActivePosition> activePositions,
+        out IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>> stopDetails)
     {
         if (_sp500PriceSeries?.Points is not { Count: > 2 } prices)
         {
             executions = new Dictionary<DateTime, IReadOnlyList<double>>();
             activePositions = new Dictionary<DateTime, TradingActivePosition>();
+            stopDetails = new Dictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>>();
             return new Dictionary<DateTime, IReadOnlyList<double>>();
         }
         var combined = new Dictionary<DateTime, List<double>>();
+        var detailed = new Dictionary<DateTime, List<TradingChandelierStopGroup>>();
         var combinedExecutions = new Dictionary<DateTime, List<double>>();
         var combinedHeldQuantities = new Dictionary<DateTime, List<int>>();
         foreach (string key in selected)
@@ -2552,9 +2586,16 @@ public partial class BreezeWindow : ChildWindow
                 prices, series, startIndex, endIndex, activeMode, TradingEfficiencyStartingCapital);
             foreach ((DateTime date, IReadOnlyList<double> stops) in result.StopsByDate)
             {
+                double[] finiteStops = stops.Where(double.IsFinite).ToArray();
                 if (!combined.TryGetValue(date, out List<double>? target))
                     combined[date] = target = [];
-                target.AddRange(stops.Where(double.IsFinite));
+                target.AddRange(finiteStops);
+                if (finiteStops.Length > 0)
+                {
+                    if (!detailed.TryGetValue(date, out List<TradingChandelierStopGroup>? groups))
+                        detailed[date] = groups = [];
+                    groups.Add(new TradingChandelierStopGroup(key, finiteStops));
+                }
             }
             foreach ((DateTime date, IReadOnlyList<double> fills) in result.ExecutedStopsByDate)
             {
@@ -2571,9 +2612,16 @@ public partial class BreezeWindow : ChildWindow
             if (result.NextBarStops.Count > 0)
             {
                 DateTime nextDate = NextTradingDate(series, prices, endIndex, lastDate);
+                double[] finiteStops = result.NextBarStops.Where(double.IsFinite).ToArray();
                 if (!combined.TryGetValue(nextDate, out List<double>? target))
                     combined[nextDate] = target = [];
-                target.AddRange(result.NextBarStops.Where(double.IsFinite));
+                target.AddRange(finiteStops);
+                if (finiteStops.Length > 0)
+                {
+                    if (!detailed.TryGetValue(nextDate, out List<TradingChandelierStopGroup>? groups))
+                        detailed[nextDate] = groups = [];
+                    groups.Add(new TradingChandelierStopGroup(key, finiteStops));
+                }
             }
         }
         // The simulator keeps every position-level chandelier for profit accounting.
@@ -2591,6 +2639,9 @@ public partial class BreezeWindow : ChildWindow
                 : total / item.Value.Count;
             return new TradingActivePosition(value, percentage);
         });
+        stopDetails = detailed.ToDictionary(
+            item => item.Key,
+            item => (IReadOnlyList<TradingChandelierStopGroup>)item.Value.ToArray());
         return CollapseMaximumTradingLevels(combined);
     }
 
@@ -5050,16 +5101,32 @@ public partial class BreezeWindow : ChildWindow
         return before <= after ? points[low - 1] : points[low];
     }
 
-    private void ChangeVisibleBarCount(int delta)
+    private void ChangeVisibleBarCount(int direction)
     {
         if (_viewportMaster is null || _viewportMaster.Points.Count == 0)
             return;
 
         int pointCount = _viewportMaster.Points.Count;
+        int newCount = AdjacentVisibleBarCount(_visibleBarCount, direction, pointCount);
+        ApplyVisibleBarCountKeepingRightEdge(newCount);
+    }
+
+    private void SetExactVisibleBarCount(int requestedCount)
+    {
+        if (_viewportMaster is null || _viewportMaster.Points.Count == 0)
+            return;
+        int pointCount = _viewportMaster.Points.Count;
+        int minimum = Math.Min(MinimumVisibleBarCount, pointCount);
+        ApplyVisibleBarCountKeepingRightEdge(Math.Clamp(requestedCount, minimum, pointCount));
+    }
+
+    private void ApplyVisibleBarCountKeepingRightEdge(int newCount)
+    {
+        if (_viewportMaster is null || _viewportMaster.Points.Count == 0)
+            return;
+        int pointCount = _viewportMaster.Points.Count;
         int oldStart = Math.Clamp((int)Math.Round(HistorySlider.Value), 0, Math.Max(0, pointCount - 1));
         int oldEnd = Math.Min(pointCount - 1, oldStart + _visibleBarCount - 1);
-        int minimum = Math.Min(MinimumVisibleBarCount, pointCount);
-        int newCount = Math.Clamp(_visibleBarCount + delta, minimum, pointCount);
         if (newCount == _visibleBarCount)
             return;
 
@@ -5073,7 +5140,7 @@ public partial class BreezeWindow : ChildWindow
             ApplyHistoryViewport();
     }
 
-    private void ZoomVisibleBarsAtCursor(int delta)
+    private void ZoomVisibleBarsAtCursor(int direction)
     {
         if (_viewportMaster is null || _viewportMaster.Points.Count == 0)
             return;
@@ -5082,7 +5149,7 @@ public partial class BreezeWindow : ChildWindow
         int currentStart = Math.Clamp((int)Math.Round(HistorySlider.Value), 0, Math.Max(0, pointCount - 1));
         int currentEnd = Math.Min(pointCount - 1, currentStart + _visibleBarCount - 1);
         bool keepRightEdge = currentEnd >= pointCount - 1;
-        int newCount = Math.Clamp(_visibleBarCount + delta, Math.Min(MinimumVisibleBarCount, pointCount), pointCount);
+        int newCount = AdjacentVisibleBarCount(_visibleBarCount, direction, pointCount);
         if (newCount == _visibleBarCount)
             return;
 
@@ -5106,6 +5173,32 @@ public partial class BreezeWindow : ChildWindow
         HistorySlider.Value = newStart;
         if (Math.Abs(oldSliderValue - newStart) < 0.01)
             ApplyHistoryViewport();
+    }
+
+    private static int AdjacentVisibleBarCount(int current, int direction, int pointCount)
+    {
+        if (pointCount <= 0)
+            return 0;
+        int minimum = Math.Min(MinimumVisibleBarCount, pointCount);
+        if (pointCount <= MinimumVisibleBarCount)
+            return pointCount;
+
+        var allowed = new List<int>();
+        for (long power = MinimumVisibleBarCount; power <= pointCount; power *= 2)
+        {
+            allowed.Add((int)power);
+            long midpoint = power + power / 2;
+            if (midpoint <= pointCount)
+                allowed.Add((int)midpoint);
+            if (power > int.MaxValue / 2)
+                break;
+        }
+        if (allowed.Count == 0 || allowed[^1] != pointCount)
+            allowed.Add(pointCount);
+
+        return direction < 0
+            ? allowed.LastOrDefault(value => value < current, minimum)
+            : allowed.FirstOrDefault(value => value > current, pointCount);
     }
 
     private static FrameworkElement? FindChartElement(DependencyObject? source)
@@ -5254,7 +5347,8 @@ public partial class BreezeWindow : ChildWindow
         ContangoSpChart.SetViewport(start, end);
         ContangoSvxyChart.SetViewport(start, end);
         ContangoMyRsiChart.SetViewport(start, end);
-        VisibleBarsText.Text = $"{_visibleBarCount} bars";
+        if (!VisibleBarsText.IsKeyboardFocusWithin)
+            VisibleBarsText.Text = _visibleBarCount.ToString(CultureInfo.InvariantCulture);
         VisibleRangeText.Text = $"{start:yyyy-MM-dd} — {end:yyyy-MM-dd}";
     }
 

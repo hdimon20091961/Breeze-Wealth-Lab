@@ -37,4 +37,5 @@ tools/transcription/
 !.codex/skills/
 .codex/skills/*
 !.codex/skills/synchronized-chart-navigation/
+!.codex/skills/breeze-hover-tooltips/
 

@@ -34,22 +34,28 @@ The accepted presentation values and documented exceptions are collected in
 
 ## Current controls
 
-- Default visible range: 200 bars, aligned to the most recent observation.
-- Minimum visible range: 20 bars.
+- Default visible range: 48 bars, aligned to the most recent observation.
+- Minimum visible range: 8 bars (or all available bars when history is shorter).
 - Holding either navigation button repeats after 350 ms, then every 100 ms;
-  each repeat uses the same 20-bar step and the existing history bounds.
+  each repeat moves to the adjacent member of
+  `8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, ...` within the history bounds.
+- The visible-bar value is an editable integer field. Enter or focus loss commits
+  any exact value from 8 through the number of available bars; Escape restores
+  the current value. From an arbitrary manual value, minus/plus chooses the
+  nearest lower/higher member of the discrete sequence.
 - Trading Ensemble Forecast accepts exact integer input (0–100), committed on
   Enter or focus loss; Escape restores the current value. Its repeat buttons
-  use a 5-day step with the same timing. Calculation waits for 350 ms of quiet.
+  use a 5-day step with the same timing. Its startup value is 5. Calculation
+  waits for 350 ms of quiet.
 - Selecting a Market Setup rule resets all plotted layers to that rule's needs.
   Manual additions last until the next rule selection. Its cursor description
   contains only the date and rule value; current series values stay in the footer.
 - Indicator and ATRP plots redraw on the inner Canvas size change, including
   compact rows below the old 90/70-pixel outer-frame thresholds. Never retain
   geometry from a previous larger pane or arrange the Canvas manually in tests.
-- Wheel and plus/minus increment: exactly 20 bars per user action. Keep this
-  value in the shared `VisibleBarStep` constant; do not duplicate a literal in
-  individual chart controls.
+- Wheel and plus/minus use the same adjacent-member sequence. Wheel zoom retains
+  cursor/right-edge anchoring; buttons retain the current right edge.
+- The history slider is 196 px wide (70% of the former 280 px).
 - Slider small change: 10 bars.
 - Slider large change: 100 bars.
 - The S&P 500 SMA(200) breadth series is the master navigation timeline.
@@ -387,7 +393,7 @@ single click on a chart releases the pin before ordinary navigation resumes.
 Clicks in the Fuzzy explanation panel do not release the pin.
 
 The mouse wheel is routed by the surface under the pointer. Over a chart it
-zooms the shared viewport by `VisibleBarStep`. Anywhere over the left Fuzzy
+zooms the shared viewport to the adjacent allowed bar count. Anywhere over the left Fuzzy
 explanation panel, including its title and MODEL POSITION card, it scrolls the
 explanation text and must not zoom the chart. Do not use a generic ancestor
 `ScrollViewer` test here: the WPF `TabControl` template can contain its own

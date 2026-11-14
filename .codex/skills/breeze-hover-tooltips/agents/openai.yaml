@@ -1,0 +1,4 @@
+interface:
+  display_name: "Market Breeze Hover Tooltips"
+  short_description: "Consistent delayed chart hints for Market Breeze"
+  default_prompt: "Use $breeze-hover-tooltips to implement or review a Market Breeze chart tooltip."

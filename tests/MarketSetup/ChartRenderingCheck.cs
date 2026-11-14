@@ -128,7 +128,10 @@ internal static class ChartRenderingCheck
         XElement input=source.Descendants(wpf+"TextBox").Single(e=>(string?)e.Attribute(xaml+"Name")=="TradingForecastValue");
         if((string?)input.Attribute("IsReadOnly")=="True" || input.Attribute("PreviewKeyDown") is null || input.Attribute("LostKeyboardFocus") is null)
             throw new InvalidOperationException("Forecast must allow exact keyboard input and commit");
-        Console.WriteLine("Numeric controls passed: four WPF RepeatButtons; editable Forecast with Enter/focus commit.");
+        XElement visibleBars=source.Descendants(wpf+"TextBox").Single(e=>(string?)e.Attribute(xaml+"Name")=="VisibleBarsText");
+        if((string?)visibleBars.Attribute("IsReadOnly")=="True" || visibleBars.Attribute("PreviewKeyDown") is null || visibleBars.Attribute("LostKeyboardFocus") is null)
+            throw new InvalidOperationException("Visible bars must allow exact keyboard input and commit");
+        Console.WriteLine("Numeric controls passed: four WPF RepeatButtons; editable Forecast and visible bars with Enter/focus commit.");
     }
 
     private static void VerifyRealPaneResize(SentimentSeries series, string outputDirectory)

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -37,6 +38,8 @@ internal sealed class TradingEnsembleChart : Border
     private TechnicalIndicatorSeries? _technical;
     private IReadOnlyDictionary<DateTime, IReadOnlyList<double>> _chandelierStops =
         new Dictionary<DateTime, IReadOnlyList<double>>();
+    private IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>> _chandelierStopDetails =
+        new Dictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>>();
     private IReadOnlyDictionary<DateTime, IReadOnlyList<double>> _chandelierExecutions =
         new Dictionary<DateTime, IReadOnlyList<double>>();
     private IReadOnlyDictionary<DateTime, TradingActivePosition> _actualActivePositions =
@@ -148,6 +151,12 @@ internal sealed class TradingEnsembleChart : Border
     public void SetChandelierStops(IReadOnlyDictionary<DateTime, IReadOnlyList<double>> stops)
     {
         _chandelierStops = stops;
+        if (IsVisible) RenderSeries();
+    }
+    public void SetChandelierStopDetails(
+        IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>> details)
+    {
+        _chandelierStopDetails = details;
         if (IsVisible) RenderSeries();
     }
     public void SetChandelierExecutions(IReadOnlyDictionary<DateTime, IReadOnlyList<double>> executions)
@@ -551,6 +560,24 @@ internal sealed class TradingEnsembleChart : Border
             Canvas.SetLeft(marker, x(index) - marker.Width / 2.0);
             Canvas.SetTop(marker, Y(stop) - marker.Height / 2.0);
             _canvas.Children.Add(marker);
+            if (projected)
+            {
+                var hitMarker = new Ellipse
+                {
+                    Width = Math.Max(18.0, marker.Width + 10.0),
+                    Height = Math.Max(18.0, marker.Height + 10.0),
+                    Fill = Brushes.Transparent,
+                    Stroke = Brushes.Transparent,
+                    IsHitTestVisible = true
+                };
+                System.Windows.Automation.AutomationProperties.SetName(
+                    hitMarker, "Состав будущего объединённого стопа");
+                ConfigureChandelierStopHint(hitMarker, _dates[index], stop);
+                Canvas.SetLeft(hitMarker, x(index) - hitMarker.Width / 2.0);
+                Canvas.SetTop(hitMarker, Y(stop) - hitMarker.Height / 2.0);
+                Panel.SetZIndex(hitMarker, 20);
+                _canvas.Children.Add(hitMarker);
+            }
         }
         double crossSize = Math.Clamp(_plotWidth / Math.Max(1.0, _slots) * 0.42, 6.0, 9.0);
         for (int index = 0; index < _dates.Count; index++)
@@ -945,6 +972,21 @@ internal sealed class TradingEnsembleChart : Border
         owner.MouseLeave += (_, _) => CloseActiveLineHint(owner);
     }
 
+    private void ConfigureChandelierStopHint(
+        FrameworkElement owner,
+        DateTime date,
+        double combinedStop)
+    {
+        owner.MouseEnter += (_, e) =>
+            BeginChandelierStopHint(owner, date, combinedStop, e.GetPosition(_canvas));
+        owner.MouseMove += (_, e) =>
+        {
+            if (ReferenceEquals(_activeLineHintOwner, owner) && !_activeLineHintPopup.IsOpen)
+                _activeLineHintPoint = e.GetPosition(_canvas);
+        };
+        owner.MouseLeave += (_, _) => CloseActiveLineHint(owner);
+    }
+
     private void BeginActiveLineHint(
         FrameworkElement owner,
         string text,
@@ -952,7 +994,50 @@ internal sealed class TradingEnsembleChart : Border
     {
         CloseActiveLineHint();
         _activeLineHintOwner = owner;
-        _activeLineHintText.Text = text;
+        _activeLineHintText.Inlines.Clear();
+        _activeLineHintText.Inlines.Add(new Run(text));
+        _activeLineHintPoint = point;
+        _activeLineHintTimer.Start();
+    }
+
+    private void BeginChandelierStopHint(
+        FrameworkElement owner,
+        DateTime date,
+        double combinedStop,
+        Point point)
+    {
+        CloseActiveLineHint();
+        _activeLineHintOwner = owner;
+        _activeLineHintText.Inlines.Clear();
+        _activeLineHintText.Inlines.Add(new Run($"Стоп на {date:yyyy-MM-dd}")
+        {
+            FontWeight = FontWeights.SemiBold
+        });
+        _activeLineHintText.Inlines.Add(new LineBreak());
+        _activeLineHintText.Inlines.Add(new Run($"Объединённый стоп: {combinedStop:N2}"));
+
+        if (_chandelierStopDetails.TryGetValue(date.Date,
+                out IReadOnlyList<TradingChandelierStopGroup>? groups))
+        {
+            foreach (TradingChandelierStopGroup group in groups
+                         .OrderBy(item => Array.IndexOf(PackageOrder, item.PackageKey)))
+            {
+                foreach (IGrouping<double, double> level in group.Stops
+                             .Where(double.IsFinite)
+                             .GroupBy(value => Math.Round(value, 2, MidpointRounding.AwayFromZero))
+                             .OrderByDescending(item => item.Key))
+                {
+                    _activeLineHintText.Inlines.Add(new LineBreak());
+                    _activeLineHintText.Inlines.Add(new Run(StopPackageLabel(group.PackageKey))
+                    {
+                        Foreground = PackageBrush(group.PackageKey),
+                        FontWeight = FontWeights.SemiBold
+                    });
+                    string multiplier = level.Count() > 1 ? $" × {level.Count()}" : string.Empty;
+                    _activeLineHintText.Inlines.Add(new Run($": {level.Key:N2}{multiplier}"));
+                }
+            }
+        }
         _activeLineHintPoint = point;
         _activeLineHintTimer.Start();
     }
@@ -965,11 +1050,14 @@ internal sealed class TradingEnsembleChart : Border
             CloseActiveLineHint();
             return;
         }
-        _activeLineHintPopup.HorizontalOffset = _activeLineHintPoint.X > ActualWidth - 410
-            ? Math.Max(0, _activeLineHintPoint.X - 395)
+        _activeLineHintPopup.Child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        double popupWidth = Math.Max(120.0, _activeLineHintPopup.Child.DesiredSize.Width);
+        double popupHeight = Math.Max(40.0, _activeLineHintPopup.Child.DesiredSize.Height);
+        _activeLineHintPopup.HorizontalOffset = _activeLineHintPoint.X > ActualWidth - popupWidth - 20
+            ? Math.Max(0, _activeLineHintPoint.X - popupWidth - 14)
             : _activeLineHintPoint.X + 14;
-        _activeLineHintPopup.VerticalOffset = _activeLineHintPoint.Y > ActualHeight - 135
-            ? Math.Max(0, _activeLineHintPoint.Y - 115)
+        _activeLineHintPopup.VerticalOffset = _activeLineHintPoint.Y > ActualHeight - popupHeight - 20
+            ? Math.Max(0, _activeLineHintPoint.Y - popupHeight - 14)
             : _activeLineHintPoint.Y + 14;
         _activeLineHintPopup.IsOpen = true;
     }
@@ -1244,6 +1332,20 @@ internal sealed class TradingEnsembleChart : Border
         "Torch-ZZ1", "Torch-ZZ2", "Torch-ZZ1-Jordan", "Torch-ZZ2-Jordan",
         "Encog-ZZ1", "Encog-ZZ2"
     ];
+
+    private static string StopPackageLabel(string key) => key switch
+    {
+        "GPU-ZZ1" => "GPU ZZ1",
+        "GPU-ZZ2" => "GPU ZZ2",
+        "GPU-ZZ3" => "GPU ZZ3",
+        "Torch-ZZ1" => "TorchSharp ZZ1",
+        "Torch-ZZ2" => "TorchSharp ZZ2",
+        "Torch-ZZ1-Jordan" => "TorchSharp Jordan ZZ1",
+        "Torch-ZZ2-Jordan" => "TorchSharp Jordan ZZ2",
+        "Encog-ZZ1" => "Encog ZZ1",
+        "Encog-ZZ2" => "Encog ZZ2",
+        _ => key
+    };
 
     private static readonly Color[] DecileColors =
     [

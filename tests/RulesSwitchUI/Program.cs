@@ -165,9 +165,16 @@ internal static class Program
         Check(Field<bool>(surface,"_cursorPinned"),"Model switch unpinned cursor");
         int bars=Field<int>(surface,"_visibleBarCount");
         Call(surface,"IncreaseVisibleBarsClick",null,new RoutedEventArgs());
-        Check(Field<int>(surface,"_visibleBarCount")==bars+20,"Shared navigation step changed");
+        Check(Field<int>(surface,"_visibleBarCount")==64,"Shared navigation sequence did not advance 48→64");
         Call(surface,"DecreaseVisibleBarsClick",null,new RoutedEventArgs());
         Check(Field<int>(surface,"_visibleBarCount")==bars,"Shared navigation did not restore range");
+        Call(surface,"SetExactVisibleBarCount",19);
+        Check(Field<int>(surface,"_visibleBarCount")==19,"Exact visible-bar input was not retained");
+        Call(surface,"IncreaseVisibleBarsClick",null,new RoutedEventArgs());
+        Check(Field<int>(surface,"_visibleBarCount")==24,"Plus did not choose the next sequence value after manual input");
+        Call(surface,"DecreaseVisibleBarsClick",null,new RoutedEventArgs());
+        Check(Field<int>(surface,"_visibleBarCount")==16,"Minus did not choose the previous sequence value");
+        Call(surface,"SetExactVisibleBarCount",bars);
         Call(surface,"UpdateOperationalPosition",date,rules2.Points.FirstOrDefault(p=>p.Date==date),null);
         Frame("rules2_wide",1500,920,chart);Frame("rules2_narrow",900,800,chart);
         Frame("rules2_narrow_125pct",900,800,chart,120);
@@ -226,6 +233,7 @@ internal static class Program
         Check(packageRuns.Any(run=>run.Text=="ZZ1" && run.Foreground is SolidColorBrush brush &&
               brush.Color==Color.FromRgb(32,116,75)),
             "Active-ensemble ZZ labels must use the same package colors as the Ensemble % lines");
+        Call(surface,"SetExactVisibleBarCount",200);
         Frame("ensemble_expanded",1500,920,ensembles);
         var canvas=Field<Canvas>(ensembles,"_canvas");
         var recentBoundary=canvas.Children.OfType<System.Windows.Shapes.Rectangle>()
@@ -272,6 +280,18 @@ internal static class Program
         Check(projectedStop is not null && projectedStop.Fill==Brushes.Transparent &&
               projectedStop.Stroke==Brushes.Black,
             "The next-session chandelier must be drawn as a hollow black circle in the future slot");
+        DateTime projectedDate=displayStops.Keys.Where(stopDate=>stopDate.Date>lastTradingDate).Min();
+        var stopDetails=Field<IReadOnlyDictionary<DateTime,IReadOnlyList<TradingChandelierStopGroup>>>(
+            surface,"_tradingChandelierStopDetails");
+        Check(stopDetails.TryGetValue(projectedDate,out var projectedGroups) &&
+              projectedGroups.Count>0 && projectedGroups.All(group=>group.Stops.Count>0),
+            "Projected stop must retain its package and lot-level breakdown for the hover hint");
+        var projectedStopHit=canvas.Children.OfType<System.Windows.Shapes.Ellipse>()
+            .SingleOrDefault(marker=>System.Windows.Automation.AutomationProperties.GetName(marker)==
+                "Состав будущего объединённого стопа");
+        Check(projectedStopHit is not null && projectedStopHit.IsHitTestVisible &&
+              projectedStopHit.Width>=18 && projectedStopHit.Height>=18,
+            "Projected stop must have a usable transparent hover target");
         var activeMode=Field<ComboBox>(surface,"TradingActiveMode");
         Check(activeMode.SelectedIndex==1 &&
               ((ComboBoxItem)activeMode.Items[0]).Content?.ToString()=="Ансамбли 0–10" &&
@@ -319,6 +339,15 @@ internal static class Program
               openTargetText.Contains("без защитной люстры") &&
               heldText.Contains("с учётом защитной люстры"),
             "Both active lines must expose unambiguous chandelier semantics after a 400 ms hover");
+        Call(ensembles,"BeginChandelierStopHint",projectedStopHit,projectedDate,
+            displayStops[projectedDate][0],new Point(100,100));
+        var hintText=Field<TextBlock>(ensembles,"_activeLineHintText");
+        string stopHintText=string.Concat(hintText.Inlines
+            .OfType<System.Windows.Documents.Run>().Select(run=>run.Text));
+        Check(stopHintText.Contains($"Стоп на {projectedDate:yyyy-MM-dd}") &&
+              stopHintText.Contains("Объединённый стоп:") && stopHintText.Contains("ZZ"),
+            "Projected stop hint must show its date, combined level and package breakdown");
+        Call(ensembles,"CloseActiveLineHint",projectedStopHit);
         Set(ensembles,"_activeLineHintOwner",openTargetHint);
         hintPopup.IsOpen=true;
         Call(ensembles,"CloseActiveLineHint",openTargetHint);

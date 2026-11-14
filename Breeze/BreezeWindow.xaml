@@ -159,12 +159,14 @@
                                       Click="IncreaseTradingPerformanceBarsClick"/>
                     </StackPanel>
                     <RepeatButton Content="−" Delay="350" Interval="100" Width="26" Height="22" Margin="0,0,2,0"
-                            ToolTip="Show 20 fewer bars" Click="DecreaseVisibleBarsClick"/>
-                    <TextBlock x:Name="VisibleBarsText" Text="200 bars" Width="60"
-                               TextAlignment="Center" VerticalAlignment="Center"/>
+                            ToolTip="Предыдущее значение шкалы видимых баров" Click="DecreaseVisibleBarsClick"/>
+                    <TextBox x:Name="VisibleBarsText" Text="48" Width="60" Height="22"
+                             TextAlignment="Center" VerticalContentAlignment="Center"
+                             ToolTip="Видимые бары: любое целое число от 8 до объёма доступной истории"
+                             LostKeyboardFocus="VisibleBarsLostFocus" PreviewKeyDown="VisibleBarsKeyDown"/>
                     <RepeatButton Content="+" Delay="350" Interval="100" Width="26" Height="22" Margin="2,0,6,0"
-                            ToolTip="Show 20 more bars" Click="IncreaseVisibleBarsClick"/>
-                    <Slider x:Name="HistorySlider" Width="280" Minimum="0" Maximum="0"
+                            ToolTip="Следующее значение шкалы видимых баров" Click="IncreaseVisibleBarsClick"/>
+                    <Slider x:Name="HistorySlider" Width="196" Minimum="0" Maximum="0"
                             VerticalAlignment="Center" IsMoveToPointEnabled="True"
                             ValueChanged="HistorySliderValueChanged"/>
                     <TextBlock x:Name="VisibleRangeText" Width="175" TextAlignment="Right"
@@ -615,7 +617,7 @@
                                       VerticalAlignment="Center" Checked="TradingEnsembleOptionsChanged" Unchecked="TradingEnsembleOptionsChanged"/>
                             <RepeatButton Content="−" Delay="350" Interval="100" Width="23" Height="22" Padding="0"
                                           Click="DecreaseTradingForecastClick"/>
-                            <TextBox x:Name="TradingForecastValue" Text="10" Width="34" Height="22" Margin="3,0"
+                            <TextBox x:Name="TradingForecastValue" Text="5" Width="34" Height="22" Margin="3,0"
                                      LostKeyboardFocus="TradingForecastLostFocus" PreviewKeyDown="TradingForecastKeyDown"
                                      ToolTip="Прогноз: 0–100 дней. Enter — применить, Esc — отменить. Шаг кнопок: 5."
                                      TextAlignment="Center" VerticalContentAlignment="Center"/>

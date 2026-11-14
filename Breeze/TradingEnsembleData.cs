@@ -9,6 +9,10 @@ internal enum TradingActiveMode
 
 internal readonly record struct TradingActivePosition(double Value, double Percentage);
 
+internal sealed record TradingChandelierStopGroup(
+    string PackageKey,
+    IReadOnlyList<double> Stops);
+
 internal sealed record TradingEnsemblePoint(
     DateTime Date,
     double EnsemblePercent,
