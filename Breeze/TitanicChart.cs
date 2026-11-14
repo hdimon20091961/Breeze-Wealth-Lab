@@ -8,7 +8,6 @@ namespace BreezeVL;
 
 internal sealed class TitanicChart : Border
 {
-    private const int RightPaddingSlots = 2;
     private static readonly Color EarlyColor = Color.FromRgb(88, 190, 228);
     private static readonly Color PersistentColor = Color.FromRgb(47, 166, 105);
     private readonly Canvas _canvas = new();
@@ -41,8 +40,6 @@ internal sealed class TitanicChart : Border
     private double _dividerCenterY;
     private double _dividerOffset;
     private bool _paneResizeActive;
-    private double _leadingViewportSlots;
-    private double _trailingViewportSlots;
     private double _horizontalSlots = 1.0;
 
     public event Action<DateTime>? CursorDateChanged;
@@ -79,18 +76,12 @@ internal sealed class TitanicChart : Border
         _showTitanicValue = titanicValue;
         if (IsVisible) RenderSeries();
     }
-    public void SetViewport(DateTime start, DateTime end, double leadingSlots = 0, double trailingSlots = 0)
+    public void SetViewport(DateTime start, DateTime end)
     {
-        leadingSlots = Math.Max(0.0, leadingSlots);
-        trailingSlots = Math.Max(0.0, trailingSlots);
-        if (_viewportStart == start && _viewportEnd == end &&
-            Math.Abs(_leadingViewportSlots - leadingSlots) < 0.000001 &&
-            Math.Abs(_trailingViewportSlots - trailingSlots) < 0.000001)
+        if (_viewportStart == start && _viewportEnd == end)
             return;
         _viewportStart = start;
         _viewportEnd = end;
-        _leadingViewportSlots = leadingSlots;
-        _trailingViewportSlots = trailingSlots;
         if (IsVisible) RenderSeries();
     }
     public void SetCursorDate(DateTime? date) { _cursorDate = date; if (IsVisible) DrawCursor(); }
@@ -151,15 +142,14 @@ internal sealed class TitanicChart : Border
         _dividerOffset = paneGap - 5.5;
         _dividerCenterY = breadthTop - 5.5;
         _fullPlotHeight = breadthTop + breadthHeight - _top;
-        _horizontalSlots = Math.Max(1, _leadingViewportSlots + _rendered.Count - 1 +
-            _trailingViewportSlots + RightPaddingSlots);
+        _horizontalSlots = Math.Max(1, _rendered.Count - 1);
         double slot = _width / _horizontalSlots;
         double min = _rendered.Min(point => point.QqqLow);
         double max = _rendered.Max(point => point.QqqHigh);
         double range = Math.Max(0.01, max - min);
         min -= range * 0.06;
         max += range * 0.06;
-        double X(int index) => _left + _width * (_leadingViewportSlots + index) / _horizontalSlots;
+        double X(int index) => _left + _width * index / _horizontalSlots;
         double Y(double value) => _top + _height * (1.0 - (value - min) / (max - min));
         double[] visibleBreadth = _rendered
             .SelectMany(point => new[]
@@ -417,8 +407,8 @@ internal sealed class TitanicChart : Border
         if (_cursorPinned || _rendered.Count == 0 || _width <= 0)
             return;
         double x = Math.Clamp(e.GetPosition(_canvas).X, _left, _left + _width);
-        int index = Math.Clamp((int)Math.Round((x - _left) / _width * _horizontalSlots -
-            _leadingViewportSlots), 0, _rendered.Count - 1);
+        int index = Math.Clamp((int)Math.Round((x - _left) / _width * _horizontalSlots),
+            0, _rendered.Count - 1);
         _cursorDate = _rendered[index].Date;
         DrawCursor();
         CursorDateChanged?.Invoke(_cursorDate.Value);
@@ -431,7 +421,7 @@ internal sealed class TitanicChart : Border
         if (!_cursorDate.HasValue || _rendered.Count == 0)
             return;
         int index = FindNearestIndex(_rendered, _cursorDate.Value);
-        double x = _left + _width * (_leadingViewportSlots + index) / _horizontalSlots;
+        double x = _left + _width * index / _horizontalSlots;
         _cursorLine = new Line
         {
             X1 = x, X2 = x, Y1 = _top, Y2 = _top + _fullPlotHeight,

@@ -23,8 +23,6 @@ internal sealed class MyRsiChart : Border
     private double _plotWidth;
     private double _plotHeight;
     private double _horizontalSlots = 1;
-    private double _leadingViewportSlots;
-    private double _trailingViewportSlots;
 
     public event Action<DateTime>? CursorDateChanged;
 
@@ -52,18 +50,12 @@ internal sealed class MyRsiChart : Border
             RenderSeries();
     }
 
-    public void SetViewport(DateTime start, DateTime end, double leadingSlots = 0, double trailingSlots = 0)
+    public void SetViewport(DateTime start, DateTime end)
     {
-        leadingSlots = Math.Max(0.0, leadingSlots);
-        trailingSlots = Math.Max(0.0, trailingSlots);
-        if (_viewportStart == start && _viewportEnd == end &&
-            Math.Abs(_leadingViewportSlots - leadingSlots) < 0.000001 &&
-            Math.Abs(_trailingViewportSlots - trailingSlots) < 0.000001)
+        if (_viewportStart == start && _viewportEnd == end)
             return;
         _viewportStart = start;
         _viewportEnd = end;
-        _leadingViewportSlots = leadingSlots;
-        _trailingViewportSlots = trailingSlots;
         if (IsVisible)
             RenderSeries();
     }
@@ -116,9 +108,8 @@ internal sealed class MyRsiChart : Border
         double width = Math.Max(1, ActualWidth - left - right);
         double height = Math.Max(1, ActualHeight - top - bottom);
         double rightAxisX = left + width;
-        double slots = Math.Max(1, _leadingViewportSlots + _renderedPoints.Count - 1 +
-            _trailingViewportSlots + RightPaddingSlots);
-        double X(int index) => left + width * (_leadingViewportSlots + index) / slots;
+        double slots = Math.Max(1, _renderedPoints.Count - 1 + RightPaddingSlots);
+        double X(int index) => left + width * index / slots;
         double Y(double value) => top + height * (1.0 - (Math.Clamp(value, -1.0, 1.0) + 1.0) / 2.0);
 
         Brush gridBrush = new SolidColorBrush(Color.FromRgb(224, 216, 196));
@@ -178,8 +169,7 @@ internal sealed class MyRsiChart : Border
         if (_cursorPinned || _renderedPoints.Count == 0 || _plotWidth <= 0)
             return;
         double relative = Math.Clamp((e.GetPosition(_canvas).X - _plotLeft) / _plotWidth, 0.0, 1.0);
-        int index = Math.Clamp((int)Math.Round(relative * _horizontalSlots - _leadingViewportSlots),
-            0, _renderedPoints.Count - 1);
+        int index = Math.Clamp((int)Math.Round(relative * _horizontalSlots), 0, _renderedPoints.Count - 1);
         CursorDateChanged?.Invoke(_renderedPoints[index].Date);
     }
 
@@ -194,7 +184,7 @@ internal sealed class MyRsiChart : Border
             return;
 
         int index = FindNearestIndex(_renderedPoints, _cursorDate.Value);
-        double x = _plotLeft + _plotWidth * (_leadingViewportSlots + index) / _horizontalSlots;
+        double x = _plotLeft + _plotWidth * index / _horizontalSlots;
         _cursorLine = new Line
         {
             X1 = x,

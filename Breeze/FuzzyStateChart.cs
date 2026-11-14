@@ -35,8 +35,6 @@ internal sealed class FuzzyStateChart : Border
     private double _plotTop;
     private double _plotHeight;
     private double _horizontalSlots = 1;
-    private double _leadingViewportSlots;
-    private double _trailingViewportSlots;
 
     public event Action<DateTime>? CursorDateChanged;
 
@@ -69,18 +67,12 @@ internal sealed class FuzzyStateChart : Border
             RenderSeries();
     }
 
-    public void SetViewport(DateTime start, DateTime end, double leadingSlots = 0, double trailingSlots = 0)
+    public void SetViewport(DateTime start, DateTime end)
     {
-        leadingSlots = Math.Max(0.0, leadingSlots);
-        trailingSlots = Math.Max(0.0, trailingSlots);
-        if (_viewportStart == start && _viewportEnd == end &&
-            Math.Abs(_leadingViewportSlots - leadingSlots) < 0.000001 &&
-            Math.Abs(_trailingViewportSlots - trailingSlots) < 0.000001)
+        if (_viewportStart == start && _viewportEnd == end)
             return;
         _viewportStart = start;
         _viewportEnd = end;
-        _leadingViewportSlots = leadingSlots;
-        _trailingViewportSlots = trailingSlots;
         if (IsVisible)
             RenderSeries();
     }
@@ -197,10 +189,9 @@ internal sealed class FuzzyStateChart : Border
         double rsiHeight = Math.Max(72, availableHeight * 0.24);
         double priceHeight = Math.Max(80, availableHeight - rsiHeight);
         double rsiTop = top + priceHeight + paneGap;
-        double horizontalSlots = Math.Max(1, _leadingViewportSlots + prices.Count - 1 +
-            _trailingViewportSlots + RightPaddingSlots);
+        double horizontalSlots = Math.Max(1, prices.Count - 1 + RightPaddingSlots);
         double slotWidth = width / horizontalSlots;
-        double X(int index) => left + width * (_leadingViewportSlots + index) / horizontalSlots;
+        double X(int index) => left + width * index / horizontalSlots;
 
         double priceMin = prices.Min(point => point.Low);
         double priceMax = prices.Max(point => point.High);
@@ -484,8 +475,7 @@ internal sealed class FuzzyStateChart : Border
             return;
         double x = e.GetPosition(_canvas).X;
         double relative = Math.Clamp((x - _plotLeft) / _plotWidth, 0.0, 1.0);
-        int index = Math.Clamp((int)Math.Round(relative * _horizontalSlots - _leadingViewportSlots),
-            0, _renderedStates.Count - 1);
+        int index = Math.Clamp((int)Math.Round(relative * _horizontalSlots), 0, _renderedStates.Count - 1);
         CursorDateChanged?.Invoke(_renderedStates[index].Date);
     }
 
@@ -500,7 +490,7 @@ internal sealed class FuzzyStateChart : Border
             return;
 
         int index = FindNearestIndex(_renderedStates, _cursorDate.Value);
-        double x = _plotLeft + _plotWidth * (_leadingViewportSlots + index) / _horizontalSlots;
+        double x = _plotLeft + _plotWidth * index / _horizontalSlots;
         _cursorLine = new Line
         {
             X1 = x,

@@ -253,34 +253,54 @@ internal static class Program
         Frame("ensemble_expanded",1500,920,ensembles);
         var canvas=Field<Canvas>(ensembles,"_canvas");
 
-        // A pinned cursor must retain its exact screen X even after an anchored zoom reaches
-        // the last available date and needs virtual empty slots beyond the history boundary.
-        Call(surface,"SetCursorPinned",false);
-        Call(surface,"SetExactVisibleBarCount",96);
         var historySlider=Field<Slider>(surface,"HistorySlider");
         int anchoredStart=inputs.Count-176;
-        historySlider.Maximum=Math.Max(historySlider.Maximum,anchoredStart);
-        historySlider.Value=anchoredStart;
-        Call(surface,"ApplyHistoryViewport");
         DateTime anchoredDate=inputs[anchoredStart+39].Date;
-        Set(surface,"_cursorDate",(DateTime?)anchoredDate);
-        Call(surface,"ApplyCursorValues",anchoredDate);
-        Call(surface,"SetCursorPinned",true);
-        Call(ensembles,"RenderSeries");
-        double pinnedCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
-        foreach(int expectedCount in new[]{128,192,256,384,512})
+
+        void VerifyCursorAnchoredZoom(bool pinned)
         {
-            Call(surface,"ZoomVisibleBarsAtCursor",1);
+            Call(surface,"SetCursorPinned",false);
+            Call(surface,"SetExactVisibleBarCount",96);
+            historySlider.Value=anchoredStart;
             Call(surface,"ApplyHistoryViewport");
+            Set(surface,"_cursorDate",(DateTime?)anchoredDate);
+            Call(surface,"ApplyCursorValues",anchoredDate);
+            Call(surface,"SetCursorPinned",pinned);
             Call(ensembles,"RenderSeries");
-            Check(Field<int>(surface,"_visibleBarCount")==expectedCount,
-                $"Pinned zoom did not advance to {expectedCount} bars");
-            double currentCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
-            Check(Math.Abs(currentCursorX-pinnedCursorX)<0.05,
-                $"Pinned cursor shifted at {expectedCount} bars: {pinnedCursorX:F3} -> {currentCursorX:F3}");
+            double initialCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
+            foreach(int expectedCount in new[]{128,192})
+            {
+                Call(surface,"ZoomVisibleBarsAtCursor",1);
+                Call(surface,"ApplyHistoryViewport");
+                Call(ensembles,"RenderSeries");
+                Check(Field<int>(surface,"_visibleBarCount")==expectedCount,
+                    $"Cursor zoom did not advance to {expectedCount} bars");
+                double currentCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
+                Check(Math.Abs(currentCursorX-initialCursorX)<6.0,
+                    $"Cursor anchor drifted before reaching history end at {expectedCount} bars");
+            }
+            double previousCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
+            foreach(int expectedCount in new[]{256,384,512})
+            {
+                Call(surface,"ZoomVisibleBarsAtCursor",1);
+                Call(surface,"ApplyHistoryViewport");
+                Call(ensembles,"RenderSeries");
+                double currentCursorX=Field<System.Windows.Shapes.Line>(ensembles,"_cursorLine").X1;
+                Check((int)Math.Round(historySlider.Value)==inputs.Count-expectedCount,
+                    $"Right history edge was not clamped at {expectedCount} bars");
+                Check(currentCursorX>previousCursorX,
+                    $"Cursor did not move right after reaching history end at {expectedCount} bars");
+                previousCursorX=currentCursorX;
+            }
+            IReadOnlyList<DateTime> zoomedDates=Field<IReadOnlyList<DateTime>>(ensembles,"_dates");
+            double lastCoordinate=zoomedDates.Count-1;
+            double lastCoordinateFraction=lastCoordinate/Field<double>(ensembles,"_slots");
+            Check(lastCoordinateFraction>0.98,
+                $"The last real bar left an artificial right-side gap: {lastCoordinateFraction:P1}");
         }
-        Check(Field<double>(surface,"_viewportTrailingBlankSlots")>0.0,
-            "Pinned zoom did not create virtual slots after crossing the latest history date");
+
+        VerifyCursorAnchoredZoom(true);
+        VerifyCursorAnchoredZoom(false);
         Call(surface,"SetCursorPinned",false);
         Call(surface,"SetExactVisibleBarCount",inputs.Count);
         Call(surface,"ApplyHistoryViewport");

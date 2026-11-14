@@ -47,8 +47,6 @@ internal sealed class BreadthChart : Border
     private double _plotTop;
     private double _plotHeight;
     private double _horizontalSlots = 1;
-    private double _leadingViewportSlots;
-    private double _trailingViewportSlots;
     private double? _plotLeftMarginOverride;
     private double? _plotRightMarginOverride;
 
@@ -78,18 +76,12 @@ internal sealed class BreadthChart : Border
             RenderSeries();
     }
 
-    public void SetViewport(DateTime start, DateTime end, double leadingSlots = 0, double trailingSlots = 0)
+    public void SetViewport(DateTime start, DateTime end)
     {
-        leadingSlots = Math.Max(0.0, leadingSlots);
-        trailingSlots = Math.Max(0.0, trailingSlots);
-        if (_viewportStart == start && _viewportEnd == end &&
-            Math.Abs(_leadingViewportSlots - leadingSlots) < 0.000001 &&
-            Math.Abs(_trailingViewportSlots - trailingSlots) < 0.000001)
+        if (_viewportStart == start && _viewportEnd == end)
             return;
         _viewportStart = start;
         _viewportEnd = end;
-        _leadingViewportSlots = leadingSlots;
-        _trailingViewportSlots = trailingSlots;
         if (IsVisible)
             RenderSeries();
     }
@@ -374,8 +366,7 @@ internal sealed class BreadthChart : Border
         }
 
         int count = visiblePoints.Count;
-        double horizontalSlots = Math.Max(1,
-            _leadingViewportSlots + count - 1 + _trailingViewportSlots + RightPaddingSlots);
+        double horizontalSlots = Math.Max(1, count - 1 + RightPaddingSlots);
         _renderedPoints = visiblePoints;
         _plotLeft = left;
         _plotWidth = width;
@@ -384,7 +375,7 @@ internal sealed class BreadthChart : Border
         _horizontalSlots = horizontalSlots;
         double BreadthY(double value) => top + height * (1.0 - BreadthScaleRatio(
             value, breadthMinimum, breadthMaximum));
-        double BreadthX(int index) => left + width * (_leadingViewportSlots + index) / horizontalSlots;
+        double BreadthX(int index) => left + width * index / horizontalSlots;
         if (!_priceOnly)
         {
             DrawMarketStateBackground(visiblePoints, BreadthX, top, height, width / horizontalSlots);
@@ -1058,7 +1049,7 @@ internal sealed class BreadthChart : Border
 
         double x = e.GetPosition(_canvas).X;
         double relative = Math.Clamp((x - _plotLeft) / _plotWidth, 0, 1);
-        int index = (int)Math.Round(relative * _horizontalSlots - _leadingViewportSlots);
+        int index = (int)Math.Round(relative * _horizontalSlots);
         index = Math.Clamp(index, 0, _renderedPoints.Count - 1);
         CursorDateChanged?.Invoke(_renderedPoints[index].Date);
     }
@@ -1075,7 +1066,7 @@ internal sealed class BreadthChart : Border
             return;
 
         int index = FindNearestIndex(_renderedPoints, _cursorDate.Value, point => point.Date);
-        double x = _plotLeft + _plotWidth * (_leadingViewportSlots + index) / _horizontalSlots;
+        double x = _plotLeft + _plotWidth * index / _horizontalSlots;
         _cursorLine = new Line
         {
             X1 = x,
