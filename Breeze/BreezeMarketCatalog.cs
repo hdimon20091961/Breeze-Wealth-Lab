@@ -74,7 +74,11 @@ internal static class BreezeMarketCatalog
     {
         if (entry.RuntimeRule is BreezeRuleEntry runtime)
             return MarketSetupDescription.Build(runtime) + "\n• Реестр\nДатированный детектор включён в DLL; полный каталог " + Current.Version + "." +
-                (runtime.Number > 75 ? "\nНовый расчётный слой; исходные 75 весовых признаков сохранены. Результаты HLC3 относятся только к последующему движению цены.\nИсследование: research/artifacts/ema_t01_t04_experiment_v1/RESULTS.md" : "");
+                (runtime.Id == "B15"
+                    ? "\nРабочий 76-й фактор Rules1. Его вклад намеренно отсрочен: D01–48 = 0; D49–64 = +7,5; D65–96 = +5,0 балла."
+                    : runtime.Number > 75
+                        ? "\nНовый расчётный слой; исходные весовые признаки сохранены. Результаты HLC3 относятся только к последующему движению цены.\nИсследование: research/artifacts/ema_t01_t04_experiment_v1/RESULTS.md"
+                        : "");
         var text = new StringBuilder();
         text.AppendLine("• Статус");
         string catalogueStatus = entry.ResearchRecord.TryGetProperty("catalogue_status", out JsonElement status)

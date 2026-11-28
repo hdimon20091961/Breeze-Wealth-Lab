@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net8.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <DefineConstants>$(DefineConstants);EVENT_MODEL_TEST</DefineConstants>
@@ -17,10 +17,12 @@
     <Compile Include="..\..\Breeze\ModelPositionSizing.cs" Link="ModelPositionSizing.cs" />
     <Compile Include="..\..\Breeze\HumanLanguage.cs" Link="HumanLanguage.cs" />
     <Compile Include="..\..\Breeze\ResearchHoldConfidence.cs" Link="ResearchHoldConfidence.cs" />
+    <Compile Include="..\..\Breeze\NasdaqRepair.cs" Link="NasdaqRepair.cs" />
     <Compile Include="..\..\Breeze\BreezeResearchHelp.cs" Link="BreezeResearchHelp.cs" />
     <Compile Include="..\..\Breeze\BreezeRuleCatalog.cs" Link="BreezeRuleCatalog.cs" />
     <Compile Include="..\..\Breeze\EmaAdditionalStates.cs" Link="EmaAdditionalStates.cs" />
     <Compile Include="..\..\Breeze.Strategies\BreezeHoldPositionStrategy_new.cs" Link="BreezeHoldPositionEventModel.cs" />
     <EmbeddedResource Include="..\..\Breeze\BreezeRules.json" Link="BreezeRules.json" />
+    <Reference Include="WealthLab.Core"><HintPath>C:\Program Files\Quantacula, LLC\WealthLab 8\WealthLab.Core.dll</HintPath></Reference>
   </ItemGroup>
 </Project>

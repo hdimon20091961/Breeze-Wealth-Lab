@@ -88,8 +88,15 @@ namespace WealthScript1
 		private int tomorrowEnsembleMode; // 0 = Full Ensemble, 1 = Short Ensemble для TOMORROW
 		private double chandelierStopPercent; // Люстра от максимального High после входа
 		private int chandelierReentryDelay; // Задержка повторного входа после люстры, торговых баров
+		private int myRsiBuyStopMode; // 0=выключен, 1=дополнительный Buy Stop при выходе MyRSI из -1.000
 		private int lastChandelierExitBar = int.MinValue;
 		private readonly TimeSeries[] chandelierStopSeries = new TimeSeries[10];
+		private double[] myRsiBuyStopPrices = Array.Empty<double>();
+		private string[] myRsiBuyStopLabels = Array.Empty<string>();
+		private const int MyRsiSlowPeriod = 14;
+		private const int MyRsiFastPeriod = 10;
+		private const int MyRsiSmoothPeriod = 8;
+		private const int MyRsiAgcHalfLife = 77;
 
 		// Использование капитала относительно постоянного Buy & Hold на полной мощности.
 		// Для ALL 6 максимум равен 6 позициям, для остальных режимов — 10 лотам.
@@ -138,6 +145,7 @@ namespace WealthScript1
 			AddParameter("Tomorrow Short Ensemble", ParameterType.Int32, 0, 0, 1, 1);
 			AddParameter("Chandelier Stop, %", ParameterType.Double, 3.75, 3.0, 4.5, 0.25);
 			AddParameter("Chandelier Re-entry Delay, days", ParameterType.Int32, 0, 0, 3, 1);
+			AddParameter("MyRSI Buy Stop (0=Off, 1=On)", ParameterType.Int32, 0, 0, 1, 1);
 		}
 
 		#endregion
@@ -276,8 +284,10 @@ namespace WealthScript1
 			tomorrowEnsembleMode = Parameters[8].AsInt; // 0=Full, 1=Short
 			chandelierStopPercent = Parameters[9].AsDouble; // 3.00-4.50%, шаг оптимизации 0.25%
 			chandelierReentryDelay = Parameters[10].AsInt; // 0-3 следующих торговых дня без повторного входа
+			myRsiBuyStopMode = Parameters[11].AsInt;
 			lastChandelierExitBar = int.MinValue;
 			InitializeChandelierVisualization(bars);
+			InitializeMyRsiBuyStops(bars);
 
 			string calculationCacheKey = BuildChandelierCacheKey(bars);
 			lock (ChandelierCacheSync)
@@ -3411,11 +3421,42 @@ namespace WealthScript1
 			bool reentryBlocked = IsChandelierReentryBlocked(idx);
 			if (currentQty < desiredQty && !reentryBlocked)
 			{
-				while (currentQty < desiredQty) { PlaceTrade(bars, TransactionType.Buy, OrderType.Market); currentQty++; }
+				while (currentQty < desiredQty)
+				{
+					PlaceTrade(bars, TransactionType.Buy, OrderType.Market);
+					currentQty++;
+				}
 			}
 			else if (currentQty > desiredQty)
 			{
 				while (currentQty > desiredQty) { PlaceTrade(bars, TransactionType.Sell, OrderType.Market); currentQty--; }
+			}
+
+			// Режим MyRSI дополняет штатную торговлю, но никогда не заменяет
+			// уже возникшую рыночную покупку ансамбля. Buy Stop разрешён только
+			// при полном отсутствии позиции и обычной заявки на вход.
+			bool canPlaceIndependentMyRsiEntry = myRsiBuyStopMode == 1 &&
+				actualQtyOnBar == 0 &&
+				desiredQty == 0 &&
+				!reentryBlocked &&
+				idx < myRsiBuyStopPrices.Length &&
+				double.IsFinite(myRsiBuyStopPrices[idx]);
+			if (canPlaceIndependentMyRsiEntry)
+			{
+				int myRsiTargetQty = AssemblerMode == 7 ? 6 : 10;
+				for (int lot = 0; lot < myRsiTargetQty; lot++)
+				{
+					PlaceTrade(
+						bars,
+						TransactionType.Buy,
+						OrderType.Stop,
+						myRsiBuyStopPrices[idx],
+						$"MyRSI выход из -1: {myRsiBuyStopLabels[idx]}, Buy Stop {myRsiBuyStopPrices[idx]:F2}");
+				}
+				// Зелёная полоса отмечает следующую сессию, на которой Buy Stop
+				// был активен. Она показывается независимо от факта исполнения.
+				if (idx + 1 < bars.Count)
+					SetBackgroundColor(bars, idx + 1, WLColor.FromArgb(128, WLColor.Green), "Price");
 			}
 
 			// Если модель не подала обычный сигнал на сокращение позиции, заранее
@@ -3485,6 +3526,192 @@ namespace WealthScript1
 			WriteToDebugLog($"BUY & HOLD: {buyAndHoldLotBars:F0} лот-баров = 100.00%", false);
 			WriteToDebugLog($"ФАКТИЧЕСКИ: {actualRawLotBars:F0} лот-баров = {utilizationPercent:F2}%", false);
 			WriteToDebugLog("════════════════════════════════════════════════════════════════════════════════", false);
+		}
+
+		private void InitializeMyRsiBuyStops(BarHistory bars)
+		{
+			myRsiBuyStopPrices = new double[bars.Count];
+			myRsiBuyStopLabels = new string[bars.Count];
+			Array.Fill(myRsiBuyStopPrices, double.NaN);
+			if (myRsiBuyStopMode != 1 || bars.Count == 0)
+				return;
+
+			double[] source = new double[bars.Count];
+			for (int bar = 0; bar < bars.Count; bar++)
+				source[bar] = bars.Close[bar];
+
+			double[] filtered = CalculateMyRsiSuperSmoother(source);
+			CalculateMyRsiAgc(source, filtered, MyRsiSlowPeriod,
+				out double[] slowValues, out double[] slowPeaks);
+			CalculateMyRsiAgc(source, filtered, MyRsiFastPeriod,
+				out double[] fastValues, out double[] fastPeaks);
+
+			for (int bar = 0; bar < bars.Count; bar++)
+			{
+				double slowThreshold = double.NaN;
+				double fastThreshold = double.NaN;
+				if (IsDisplayedAtMyRsiLowerSaturation(slowValues[bar]))
+					slowThreshold = FindNextBarMyRsiExitThreshold(
+						source, filtered, bar, MyRsiSlowPeriod, slowPeaks[bar]);
+				if (IsDisplayedAtMyRsiLowerSaturation(fastValues[bar]))
+					fastThreshold = FindNextBarMyRsiExitThreshold(
+						source, filtered, bar, MyRsiFastPeriod, fastPeaks[bar]);
+
+				if (double.IsFinite(slowThreshold) && double.IsFinite(fastThreshold))
+				{
+					myRsiBuyStopPrices[bar] = Math.Min(slowThreshold, fastThreshold);
+					myRsiBuyStopLabels[bar] = slowThreshold < fastThreshold
+						? "MyRSI 14,8"
+						: fastThreshold < slowThreshold ? "MyRSI 10,8" : "MyRSI 14,8 и 10,8";
+				}
+				else if (double.IsFinite(slowThreshold))
+				{
+					myRsiBuyStopPrices[bar] = slowThreshold;
+					myRsiBuyStopLabels[bar] = "MyRSI 14,8";
+				}
+				else if (double.IsFinite(fastThreshold))
+				{
+					myRsiBuyStopPrices[bar] = fastThreshold;
+					myRsiBuyStopLabels[bar] = "MyRSI 10,8";
+				}
+			}
+		}
+
+		private static bool IsDisplayedAtMyRsiLowerSaturation(double value)
+		{
+			return double.IsFinite(value) &&
+				value.ToString("F3", CultureInfo.InvariantCulture) == "-1.000";
+		}
+
+		private static void CalculateMyRsiAgc(
+			IReadOnlyList<double> source,
+			IReadOnlyList<double> filtered,
+			int rsiPeriod,
+			out double[] values,
+			out double[] peaks)
+		{
+			values = new double[source.Count];
+			peaks = new double[source.Count];
+			int firstValid = Math.Max(MyRsiSmoothPeriod, rsiPeriod);
+			double decay = Math.Pow(0.5, 1.0 / MyRsiAgcHalfLife);
+			double peak = 0.0000001;
+			for (int bar = firstValid; bar < source.Count; bar++)
+			{
+				double rawValue = CalculateRawMyRsi(filtered, bar, rsiPeriod);
+				peak = Math.Max(peak * decay, Math.Abs(rawValue));
+				peaks[bar] = peak;
+				values[bar] = Math.Clamp(rawValue / peak, -1.0, 1.0);
+			}
+		}
+
+		private static double FindNextBarMyRsiExitThreshold(
+			IReadOnlyList<double> source,
+			IReadOnlyList<double> filtered,
+			int selectedIndex,
+			int rsiPeriod,
+			double currentPeak)
+		{
+			if (selectedIndex < Math.Max(MyRsiSmoothPeriod, rsiPeriod) || currentPeak <= 0.0)
+				return double.NaN;
+
+			double decay = Math.Pow(0.5, 1.0 / MyRsiAgcHalfLife);
+			double Evaluate(double hypotheticalClose)
+			{
+				(double a1, double a2, double b0) = MyRsiSuperSmootherCoefficients();
+				double futureFiltered = b0 * hypotheticalClose + b0 * source[selectedIndex]
+					- a1 * filtered[selectedIndex] - a2 * filtered[selectedIndex - 1];
+
+				double up = 0.0;
+				double down = 0.0;
+				for (int offset = 0; offset < rsiPeriod; offset++)
+				{
+					double difference = offset == 0
+						? futureFiltered - filtered[selectedIndex]
+						: filtered[selectedIndex - offset + 1] - filtered[selectedIndex - offset];
+					if (difference > 0.0)
+						up += difference;
+					else if (difference < 0.0)
+						down -= difference;
+				}
+
+				double total = up + down;
+				double rawValue = total == 0.0 ? 0.0 : (up - down) / total;
+				double futurePeak = Math.Max(currentPeak * decay, Math.Abs(rawValue));
+				return Math.Clamp(rawValue / futurePeak, -1.0, 1.0);
+			}
+
+			bool Exits(double hypotheticalClose)
+			{
+				double value = Evaluate(hypotheticalClose);
+				return double.IsFinite(value) && value > -1.0 &&
+					!IsDisplayedAtMyRsiLowerSaturation(value);
+			}
+
+			long upperCents = Math.Max(1L, (long)Math.Ceiling(source[selectedIndex] * 100.0));
+			const long maximumSearchCents = 100_000_000L;
+			while (!Exits(upperCents / 100.0) && upperCents < maximumSearchCents)
+				upperCents = Math.Min(maximumSearchCents, upperCents * 2L);
+			if (!Exits(upperCents / 100.0))
+				return double.NaN;
+
+			long lowerCents = 1L;
+			while (lowerCents < upperCents)
+			{
+				long middleCents = lowerCents + (upperCents - lowerCents) / 2L;
+				if (Exits(middleCents / 100.0))
+					upperCents = middleCents;
+				else
+					lowerCents = middleCents + 1L;
+			}
+			return lowerCents / 100.0;
+		}
+
+		private static double CalculateRawMyRsi(
+			IReadOnlyList<double> filtered,
+			int bar,
+			int rsiPeriod)
+		{
+			double up = 0.0;
+			double down = 0.0;
+			for (int offset = 0; offset < rsiPeriod; offset++)
+			{
+				double difference = filtered[bar - offset] - filtered[bar - offset - 1];
+				if (difference > 0.0)
+					up += difference;
+				else if (difference < 0.0)
+					down -= difference;
+			}
+
+			double total = up + down;
+			return total == 0.0 ? 0.0 : (up - down) / total;
+		}
+
+		private static double[] CalculateMyRsiSuperSmoother(IReadOnlyList<double> source)
+		{
+			double[] result = new double[source.Count];
+			if (source.Count == 0)
+				return result;
+			result[0] = source[0];
+			if (source.Count == 1)
+				return result;
+			result[1] = source[1];
+
+			(double a1, double a2, double b0) = MyRsiSuperSmootherCoefficients();
+			for (int bar = 2; bar < source.Count; bar++)
+			{
+				result[bar] = b0 * source[bar] + b0 * source[bar - 1]
+					- a1 * result[bar - 1] - a2 * result[bar - 2];
+			}
+			return result;
+		}
+
+		private static (double A1, double A2, double B0) MyRsiSuperSmootherCoefficients()
+		{
+			double a = Math.Exp(-Math.Sqrt(2.0) * Math.PI / MyRsiSmoothPeriod);
+			double a1 = -2.0 * a * Math.Cos(Math.Sqrt(2.0) * Math.PI / MyRsiSmoothPeriod);
+			double a2 = a * a;
+			double b0 = (1.0 + a1 + a2) / 2.0;
+			return (a1, a2, b0);
 		}
 
 		private void UpdateChandelierStops(BarHistory bars, int idx, bool placeOrders)

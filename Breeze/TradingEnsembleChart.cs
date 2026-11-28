@@ -494,9 +494,7 @@ internal sealed class TradingEnsembleChart : Border
                 priceTop + 7, 11, LastValueBrush, FontWeights.Normal);
         }
         if (lastActive.HasValue)
-            AddText(FormatActiveSummary(lastActive.Value),
-                Math.Max(left + 120, ActualWidth - 330),
-                activeTop + 7, 11, LastValueBrush, FontWeights.Normal);
+            DrawActiveSummary(lastActive.Value, left, activeTop);
         if (_collapsed.All(c => c)) _plotHeight = 0;
         DrawCursor();
     }
@@ -1056,14 +1054,25 @@ internal sealed class TradingEnsembleChart : Border
         return signal.HasValue || held.HasValue ? new ActiveSummary(signal, held) : null;
     }
 
-    private string FormatActiveSummary(ActiveSummary summary)
+    private string FormatActivePosition(TradingActivePosition? position)
     {
-        if (!summary.WithChandelier.HasValue)
-            return "Last: —";
+        if (!position.HasValue)
+            return "—";
         string value = _activeMode == TradingActiveMode.IndependentDeciles
-            ? summary.WithChandelier.Value.Value.ToString("0", CultureInfo.InvariantCulture)
-            : summary.WithChandelier.Value.Value.ToString("0.0", CultureInfo.InvariantCulture);
-        return $"Last: {value} ({summary.WithChandelier.Value.Percentage:0.0}%)";
+            ? position.Value.Value.ToString("0", CultureInfo.InvariantCulture)
+            : position.Value.Value.ToString("0.0", CultureInfo.InvariantCulture);
+        return $"{value} ({position.Value.Percentage:0.0}%)";
+    }
+
+    private void DrawActiveSummary(ActiveSummary summary, double left, double top)
+    {
+        string held = $"С люстрой: {FormatActivePosition(summary.WithChandelier)}";
+        string signal = $"Без люстры: {FormatActivePosition(summary.WithoutChandelier)}";
+        const double approximateCharacterWidth = 6.1;
+        double signalX = Math.Max(left + 220, ActualWidth - 45 - signal.Length * approximateCharacterWidth);
+        double heldX = Math.Max(left + 120, signalX - 18 - held.Length * approximateCharacterWidth);
+        AddText(held, heldX, top + 7, 11, Brushes.DarkBlue, FontWeights.Normal);
+        AddText(signal, signalX, top + 7, 11, Brushes.DarkOrange, FontWeights.Normal);
     }
 
     private string ActivePaneTitle() => _activeMode switch

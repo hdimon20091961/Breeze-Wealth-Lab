@@ -3,9 +3,9 @@
   "catalog_version": "event-catalog-v8",
   "source_path": "docs/event-catalog-v8/catalog.json",
   "counts": {
-    "catalogue": 149,
-    "runtime": 86,
-    "runtime_active": 32,
+    "catalogue": 150,
+    "runtime": 87,
+    "runtime_active": 33,
     "accepted_selected": 77,
     "accepted_nonzero": 34
   },
@@ -23495,6 +23495,31 @@
         "unresolved": "Нельзя суммировать длительность как независимый полный штраф поверх V13 без проверки добавочной пользы.",
         "analysis": "D:/CODEX_PRG/Breadth/research/artifacts/contango2_research_v1/analysis.md",
         "implementation_note": "D:/CODEX_PRG/Breadth/research/artifacts/contango2_research_v1/transition-stabilization.md"
+      }
+    },
+    {
+      "number": 150,
+      "id": "B15",
+      "name": "Отсроченное окно Nasdaq Repair",
+      "family": "B",
+      "kind": "lifecycle",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "implemented",
+      "definition": "First70 или Confirmed75 начинает либо перезапускает 96-сессионный отсчёт. D01–48: 0 баллов Rules1; D49–64: +7,5; D65–96: +5,0; затем 0. Дополнительный бонус Confirmed75 отсутствует.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {
+        "id": "B15",
+        "name": "Отсроченное окно Nasdaq Repair",
+        "family": "B",
+        "kind": "lifecycle",
+        "catalogue_status": "implemented",
+        "source_meaning": "Быстрое восстановление широты Nasdaq имеет отсроченный, а не мгновенный вклад в Rules1.",
+        "proposed_definition": "После восстановления Up Issues из зоны ниже 25% и Up Volume из зоны ниже 30% к First70/Confirmed75 вести возраст 96 сессий; применять 0 / +7,5 / +5 баллов по окнам.",
+        "lifecycle": "Каждый новый First70 или Confirmed75 перезапускает день 1; вклад начинается только с D49 и заканчивается после D96.",
+        "unresolved": "Результат оптимизирован на доступной истории SPY и не является независимым out-of-sample подтверждением; сигнал не является отдельным приказом на покупку."
       }
     }
   ]

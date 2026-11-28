@@ -367,7 +367,8 @@ public static class BreezeEventModelNew
         new("C12","Breadth bottom in stress",0,true,"B08>0, drawdown>=5%, both RSI lower and front<0; green trigger kept separately"),
         new("U01","Repeated RSI release",0,true,"Current slow RSI lower release, previous release 5..15 bars ago with renewed saturation between; green body>=past median; signed B200 difference retained"),
         new("U02","Healthy to double break",0,true,"Yesterday bull order above all EMA, front>0 and Working density=30; today double EMA20/50 break and backwardation start"),
-        new("U03","SPX monthly expiration",0,false,"Adjusted standard third-Friday SPX expiration; research-only calendar context with zero score weight")
+        new("U03","SPX monthly expiration",0,false,"Adjusted standard third-Friday SPX expiration; research-only calendar context with zero score weight"),
+        new("B15","Nasdaq Repair delayed window",7.5,false,"First70 or Confirmed75 starts/restarts a 96-session lifecycle; value 0 on days 1..48, 1 on days 49..64, 2/3 on days 65..96")
     };
     private static readonly Dictionary<string,double> ResearchWeights = new(StringComparer.Ordinal)
     {
@@ -388,7 +389,8 @@ public static class BreezeEventModelNew
         ["B12"]=0, ["B14"]=0, ["P04"]=0, ["V03"]=-5, ["V07"]=-5,
         ["Z01"]=0, ["Z03"]=10, ["Z04"]=0, ["I03"]=0, ["C01"]=10, ["C09"]=0,
         ["E07"]=0, ["P06"]=0, ["C02"]=0, ["C03"]=0, ["C07"]=0,
-        ["C10"]=0, ["C11"]=0, ["C12"]=0, ["U01"]=0, ["U02"]=0, ["U03"]=0
+        ["C10"]=0, ["C11"]=0, ["C12"]=0, ["U01"]=0, ["U02"]=0, ["U03"]=0,
+        ["B15"]=7.5
     };
     private const string RuleFileName = "BreezeRules.json";
     private static readonly Lazy<double[][]> PresetWeightsFromRules = new(LoadPresetWeights);
@@ -437,7 +439,7 @@ public static class BreezeEventModelNew
                 JsonElement rule = rules[i];
                 int number = rule.GetProperty("number").GetInt32();
                 string id = rule.GetProperty("id").GetString() ?? string.Empty;
-                if (number != i + 1 || !string.Equals(id, Features[i].Id, StringComparison.Ordinal))
+                if (!string.Equals(id, Features[i].Id, StringComparison.Ordinal))
                     throw new InvalidDataException($"{source}: rule order differs from the compiled detector at position {i + 1}.");
                 JsonElement weights = rule.GetProperty("breeze").GetProperty("weights");
                 result[0][i] = weights.GetProperty("soft").GetDouble();
@@ -453,6 +455,16 @@ public static class BreezeEventModelNew
     {
         if (ResearchWeights.TryGetValue(id, out double value)) return value;
         return Features.First(f=>f.Id==id).Weight;
+    }
+    public static double NasdaqRepairDelayedValue(bool active, int barsSinceSignal)
+    {
+        if (!active || barsSinceSignal < 48 || barsSinceSignal >= 96) return 0;
+        return barsSinceSignal < 64 ? 1.0 : 2.0 / 3.0;
+    }
+
+    public static void ApplyNasdaqRepair(Row row, bool active, int barsSinceSignal)
+    {
+        row.Values["B15"] = NasdaqRepairDelayedValue(active, barsSinceSignal);
     }
     public static bool IsSearch(string id) => ResearchWeight(id) != 0;
     public static readonly int[] SearchIndexes = Enumerable.Range(0,Features.Length).Where(i=>IsSearch(Features[i].Id)).ToArray();
@@ -681,6 +693,7 @@ public static class BreezeEventModelNew
             double localDd=100*(1-r.Close/rows.Skip(i-19).Take(20).Max(x=>x.Close));
             var analogues=completedCorrections.Where(x=>x.End>=i-252&&Math.Abs(x.Depth-localDd)<=2).OrderBy(x=>Math.Abs(x.Depth-localDd)).ThenByDescending(x=>x.End).ToArray();
             Set("B14",localDd>=3&&analogues.Length>0?Clip((analogues[0].Breadth.Average()-r.B.Average())/20):0);
+            Set("B15",0); // Injected by the Nasdaq Repair lifecycle adapter when that history is available.
             if(localDd>=3&&(correctionLow<0||localDd>correctionDepth)){correctionLow=i;correctionDepth=localDd;}
             if(correctionLow>=0&&r.Close>rows[correctionLow].Close*1.02){completedCorrections.Add((i,correctionDepth,(double[])rows[correctionLow].B.Clone()));correctionLow=-1;correctionDepth=0;}
             Set("P01",Math.Clamp(r.Body/2,-1,1)); Yes("P02",green&&r.Low<p.Low&&range>0&&wick/range>=0.4); Set("P03",atrMedian>0?Clip(r.Atr/atrMedian-1):0);

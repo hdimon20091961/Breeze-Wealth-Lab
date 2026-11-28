@@ -4407,6 +4407,62 @@
         "lifecycle": "Календарное событие текущего дня; праздничный перенос определяется только по уже известному торговому календарю.",
         "unresolved": "Исследовательский признак с весом 0 во всех профилях. Ненулевой вес допустим только после независимого walk-forward подтверждения; не смешивать с VIX DTE и календарём расчёта VX."
       }
+    },
+    {
+      "number": 150,
+      "id": "B15",
+      "names": {
+        "ru": "Отсроченное окно Nasdaq Repair",
+        "code": "Nasdaq Repair delayed window"
+      },
+      "classification": {
+        "family": "B",
+        "kind": "lifecycle"
+      },
+      "detector": {
+        "implemented_formula": "First70 or Confirmed75 starts/restarts a 96-session lifecycle; value 0 on days 1..48, 1 on days 49..64, 2/3 on days 65..96",
+        "output": "normalized delayed state, 0..1",
+        "calculation_status": "implemented",
+        "display_direction": 1
+      },
+      "breeze": {
+        "enabled": true,
+        "frozen": true,
+        "weight_unit": "score_points",
+        "weights": {
+          "soft": 7.5,
+          "standard": 7.5,
+          "hard": 7.5
+        },
+        "lifecycle": "First70 or Confirmed75 begins or restarts the age counter; no score on D01-48; +7.5 on D49-64; +5.0 on D65-96; zero after D96"
+      },
+      "torchsharp": {
+        "enabled": false,
+        "weight_threshold_pp": 0,
+        "weight_status": "not_calibrated",
+        "value_source": "B15",
+        "application": "dynamic_ensemble_threshold",
+        "activation": {
+          "mode": "delayed_lifecycle",
+          "duration_bars": 96,
+          "duration_candidates": [49, 64, 96],
+          "retrigger": "restart_on_First70_or_Confirmed75",
+          "cancellation": "end_after_day_96",
+          "status": "Rules1_only"
+        },
+        "note": "The optimized delayed contribution is enabled only in Rules1; no separate Confirmed75 boost is used."
+      },
+      "documentation": {
+        "source": "Nasdaq Repair Rules1 RPA optimization, 27.11.2026",
+        "source_time": {
+          "start": "",
+          "end": ""
+        },
+        "meaning": "Nasdaq breadth can repair rapidly after a washout, but the useful Rules1 contribution is delayed rather than immediate.",
+        "proposed_definition": "After Up Issues recovers from below 25% and Up Volume from below 30% to First70/Confirmed75 within three sessions, keep a 96-session age. Score 0 through D48, +7.5 on D49-64 and +5.0 on D65-96.",
+        "lifecycle": "A new First70 or Confirmed75 restarts day 1. The Rules1 contribution is deliberately zero during D01-48 and ends after D96.",
+        "unresolved": "Optimization used the available SPY history and is not an independent out-of-sample confirmation. The signal is not a standalone buy order; Confirmed75 receives no extra boost."
+      }
     }
   ],
   "additional_states": [

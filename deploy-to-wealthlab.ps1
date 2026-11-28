@@ -118,6 +118,11 @@ try {
             ContangoTopRatio = 0.6666666667
             TitanicTopRatio = 0.68
             ZweigTopRatio = 0.68
+            NasdaqRepairPriceShare = 0.58
+            NasdaqRepairIssuesShare = 0.21
+            NasdaqRepairAnalysisRatio = 0.25
+            NasdaqRepairShowSpy = $true
+            NasdaqRepairShowQqq = $false
             SentimentTopRatio = 0.6666666667
             MarketSetupAnalysisRatio = 0.42
             MarketSetupTopRatio = 0.6666666667

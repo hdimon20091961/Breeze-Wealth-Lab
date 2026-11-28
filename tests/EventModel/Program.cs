@@ -16,9 +16,9 @@ var researchWeights = M.Features.Select(f => M.ResearchWeight(f.Id)).ToArray();
 var searchWeights = M.SearchIndexes.Select(i=>M.ResearchWeight(M.Features[i].Id)).ToArray();
 var scores = M.Score(rows, weights, 50, 1);
 var researchScores = M.Score(rows, researchWeights, 50, 1);
-Check(M.Features.Length == 75, "75 market cards");
-Check(M.Features.Select(x => x.Id).Distinct().Count() == 75, "unique IDs");
-Check(M.SearchIndexes.Length == 35, "35 non-zero jointly optimized weights");
+Check(M.Features.Length == 76, "76 market cards");
+Check(M.Features.Select(x => x.Id).Distinct().Count() == 76, "unique IDs");
+Check(M.SearchIndexes.Length == 36, "36 non-zero jointly optimized weights");
 Check(M.SearchIndexes.All(i=>M.ResearchWeight(M.Features[i].Id)!=0), "joint search contains only non-zero balanced weights");
 Check(M.Features.Where(f=>!M.IsSearch(f.Id)).All(f=>M.ResearchWeight(f.Id)==0), "all zero weights remain fixed outside optimizer");
 var softWeights=M.PresetWeights(0); var standardWeights=M.PresetWeights(1); var strongWeights=M.PresetWeights(2);
@@ -30,6 +30,11 @@ Check(softWeights[Array.FindIndex(M.Features,f=>f.Id=="C01")]==15&&softWeights[A
 Check(new[]{softWeights,standardWeights,strongWeights}.All(w=>M.Features.Select((f,i)=>(f,i)).Where(x=>!M.IsSearch(x.f.Id)).All(x=>w[x.i]==0)),"zero-weight catalog features stay inactive in every preset");
 int spxExpirationIndex=Array.FindIndex(M.Features,f=>f.Id=="U03");
 Check(spxExpirationIndex>=0&&new[]{softWeights,standardWeights,strongWeights}.All(w=>w[spxExpirationIndex]==0),"SPX expiration remains research-only with zero profile weight");
+int repairIndex=Array.FindIndex(M.Features,f=>f.Id=="B15");
+Check(repairIndex>=0&&new[]{softWeights,standardWeights,strongWeights}.All(w=>w[repairIndex]==7.5),"Nasdaq Repair has the optimized Rules1 weight");
+Check(M.NasdaqRepairDelayedValue(true,47)==0&&M.NasdaqRepairDelayedValue(true,48)==1&&
+      Math.Abs(M.NasdaqRepairDelayedValue(true,64)-2.0/3.0)<1e-12&&M.NasdaqRepairDelayedValue(true,96)==0,
+      "Nasdaq Repair delayed age boundaries");
 Check(rows.Single(r=>r.Date==new DateTime(2025,4,17)).Get("U03")==1,"Good Friday SPX expiration adjusts to Thursday");
 // A rolling twelve-year export changes its endpoints; 144 is not a stable
 // invariant. Check every completed monthly expiry against the loaded calendar.
@@ -80,7 +85,7 @@ hand.Values["T01"]=1; hand.Values["V01"]=-1; hand.Values["C08"]=1;
 Equal(M.Score(new[]{hand},weights,50,1)[0],40,"independent hand score");
 var catalog = JsonDocument.Parse(File.ReadAllText("docs/event-catalog-v1/catalog_source.json"));
 var ids = catalog.RootElement.GetProperty("events").EnumerateArray().Where(x=>x[2].GetString()!="execution").Select(x=>x[0].GetString()).ToHashSet();
-Check(ids.SetEquals(M.Features.Select(f=>f.Id)), "catalog coverage, excluding execution X01-03");
+Check(ids.Append("B15").ToHashSet().SetEquals(M.Features.Select(f=>f.Id)), "catalog coverage plus Nasdaq Repair B15");
 foreach (int size in new[] { 1, 10, 20 })
 {
     Check(M.Contracts(0,size)==0 && M.Contracts(100,size)==size,"endpoint quantities");
@@ -95,7 +100,7 @@ foreach (int i in Enumerable.Range(0,rows.Count).Where(i=>rows[i].Ready))
     Equal(flat[i],37,"zero weights => bias");
     Check(scores[i]>=0 && scores[i]<=100,"score bounds");
     Equal(M.ScoreRow(rows[i],weights,50),scores[i],"Execute-cycle score equals vector score");
-    Equal(M.ScoreRowFast(rows[i],searchWeights,50),researchScores[i],"35-weight fast Execute score equals research full score");
+    Equal(M.ScoreRowFast(rows[i],searchWeights,50),researchScores[i],"36-weight fast Execute score equals research full score");
     foreach (var f in M.Features) Check(double.IsFinite(rows[i].Get(f.Id)),"all features finite");
 }
 // Append-future invariance: recompute from independently loaded prefixes.
@@ -155,4 +160,4 @@ for(int i=0;i<rows.Count;i++)writer.WriteLine(JsonSerializer.Serialize(new {
     features=rows[i].Values.ToDictionary(x=>x.Key,x=>double.IsFinite(x.Value)?(double?)x.Value:null),
     details=rows[i].Details.ToDictionary(x=>x.Key,x=>double.IsFinite(x.Value)?(double?)x.Value:null)
 }));
-Console.WriteLine($"PASS: {checks} checks; {active.Length}/{rows.Count} usable rows; 75 features; Soft/Standard/Hard alpha.13 presets validated. Report: {output}");
+Console.WriteLine($"PASS: {checks} checks; {active.Length}/{rows.Count} usable rows; 76 features; Soft/Standard/Hard alpha.13 presets validated. Report: {output}");

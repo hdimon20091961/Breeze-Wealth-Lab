@@ -3,6 +3,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -20,7 +21,15 @@ internal static class Program
             string file=Path.Combine(@"C:\Program Files\Quantacula, LLC\WealthLab 8",name.Name+".dll");
             return File.Exists(file)?AssemblyLoadContext.Default.LoadFromAssemblyPath(file):null;
         };
-        Run(Path.GetFullPath(args.ElementAtOrDefault(0)??"."));
+        string layoutPath=Path.Combine(Path.GetTempPath(),"breeze-layout-"+Guid.NewGuid().ToString("N")+".json");
+        BreezeLayoutStore.FilePathOverride=layoutPath;
+        try { Run(Path.GetFullPath(args.ElementAtOrDefault(0)??".")); }
+        finally
+        {
+            BreezeLayoutStore.FilePathOverride=null;
+            if(File.Exists(layoutPath))File.Delete(layoutPath);
+            if(File.Exists(layoutPath+".tmp"))File.Delete(layoutPath+".tmp");
+        }
     }
     static void Set(object o,string name,object? v)=>o.GetType().GetField(name,Private)!.SetValue(o,v);
     static T Field<T>(object o,string name)=>(T)o.GetType().GetField(name,Private|BindingFlags.Public)!.GetValue(o)!;
@@ -29,6 +38,15 @@ internal static class Program
     static void Run(string root)
     {
         CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
+        File.WriteAllText(BreezeLayoutStore.FilePath,"{\"Version\":1}");
+        Check(BreezeLayoutStore.TryLoad(out BreezeLayoutState legacyLayout) &&
+              legacyLayout.TradingShowGpuZz1 && legacyLayout.TradingShowGpuZz2 &&
+              legacyLayout.TradingShowGpuZz3 && legacyLayout.TradingShowTorchZz1 &&
+              legacyLayout.TradingShowTorchZz2 && legacyLayout.TradingShowTorchZz1Jordan &&
+              legacyLayout.TradingShowTorchZz2Jordan && legacyLayout.TradingShowEncogZz1 &&
+              legacyLayout.TradingShowEncogZz2 && !legacyLayout.TradingShowEma,
+            "Legacy layout without Trading Ensemble selections must retain defaults");
+        File.Delete(BreezeLayoutStore.FilePath);
         WealthLab.Core.DataSet DataSet(string name,string provider) => new() { Name=name, PreferredDataProviderName=provider };
         var spDefault=DataSet("S&P 500","WealthData");
         var nasdaqDefault=DataSet("NASDAQ 100","WealthData");
@@ -74,12 +92,36 @@ internal static class Program
         var sp200=Breadth("S&P200",200,p=>p.B200);var nasdaq=Breadth("Nasdaq100",100,p=>p.N100);
         var technical=TechnicalIndicatorCalculator.Calculate(prices);
         var fuzzy=FuzzyMarketStateCalculator.Calculate(prices,sp50,sp100,sp200,nasdaq,technical);
-        Check(ResearchHoldConfidenceCalculator.TryCalculate(1,out var rules1,out var error,out _),error);
+        Check(ResearchHoldConfidenceCalculator.TryCalculate(1,null,out var rules1,out var error,out _),error);
         var rules2=Rules2HoldConfidenceCalculator.Calculate(Rules2HoldConfidenceCalculator.CalculateFeatures(inputs),1);
         Set(surface,"_rules1Confidence",rules1);Set(surface,"_rules2Confidence",rules2);
         Set(surface,"_fuzzyStates",fuzzy);Set(surface,"_technicalIndicators",technical);
         Set(surface,"_sp50Series",sp50);Set(surface,"_sp100Series",sp100);Set(surface,"_sp200Series",sp200);
         Set(surface,"_nasdaq100Series",nasdaq);Set(surface,"_sp500PriceSeries",prices);
+        int dualSaturationIndex=Enumerable.Range(1,technical.Points.Count-1).First(index=>
+            TechnicalIndicatorCalculator.IsDisplayedAtLowerSaturation(technical.Points[index].MyRsiRep) &&
+            TechnicalIndicatorCalculator.IsDisplayedAtLowerSaturation(technical.Points[index].MyRsiRep10));
+        TechnicalIndicatorPoint dualCurrent=technical.Points[dualSaturationIndex];
+        TechnicalIndicatorPoint dualPrevious=technical.Points[dualSaturationIndex-1];
+        string myRsiWarning=(string)Call(surface,"BuildMyRsiLowerSaturationWarning",dualCurrent.Date)!;
+        MyRsiExitThreshold slowThreshold=TechnicalIndicatorCalculator.FindNextSessionExitThreshold(
+            prices,dualCurrent.Date,TechnicalIndicatorCalculator.MyRsiPeriod)!;
+        MyRsiExitThreshold fastThreshold=TechnicalIndicatorCalculator.FindNextSessionExitThreshold(
+            prices,dualCurrent.Date,TechnicalIndicatorCalculator.FastMyRsiPeriod)!;
+        string earliestBoundary=(Math.Min(slowThreshold.Close,fastThreshold.Close)-0.01)
+            .ToString("F2",CultureInfo.CurrentCulture);
+        string slowState=TechnicalIndicatorCalculator.IsFirstDisplayedLowerSaturation(
+            dualCurrent.MyRsiRep,dualPrevious.MyRsiRep)?"впервые достиг −1":"равен −1";
+        string fastState=TechnicalIndicatorCalculator.IsFirstDisplayedLowerSaturation(
+            dualCurrent.MyRsiRep10,dualPrevious.MyRsiRep10)?"впервые достиг −1":"равен −1";
+        Check(!myRsiWarning.Contains(Environment.NewLine) &&
+              myRsiWarning.StartsWith("СОБЫТИЕ MyRSI: ",StringComparison.Ordinal) &&
+              myRsiWarning.Contains($"MyRSI 14,8 {slowState}") &&
+              myRsiWarning.Contains($"MyRSI 10,8 {fastState}") &&
+              myRsiWarning.Contains("Для выхода хотя бы одного MyRSI выше −1") &&
+              myRsiWarning.Contains($"цена закрытия SPY выше {earliestBoundary}") &&
+              !myRsiWarning.Contains("не ниже",StringComparison.OrdinalIgnoreCase),
+            "Combined MyRSI warning must use one human-readable line and the earliest strict boundary");
         var chart=Field<FuzzyStateChart>(surface,"FuzzyChart");
         chart.SetData(prices,fuzzy,technical);chart.SetScoreComparison(rules1,rules2);chart.SetShowCandles(true);
         chart.SetViewport(inputs[^200].Date,inputs[^1].Date);
@@ -148,6 +190,57 @@ internal static class Program
         Check(!Field<bool>(surface,"_contangoInitializationStarted") &&
               Field<Task<string>?>(surface,"_vixTermExportTask")==null,
             "Recalculate did not invalidate the completed VIX index/export cycle");
+
+        var termChart=new ContangoChart { Width=720, Height=360 };
+        termChart.Measure(new Size(720,360));
+        termChart.Arrange(new Rect(0,0,720,360));
+        termChart.SetSnapshot(new VixTermSnapshot(new DateTime(2026,11,27),new DateTime(2026,11,27),
+        [
+            new VixTermPoint(20,23.000),new VixTermPoint(50,22.900),
+            new VixTermPoint(81,22.750),new VixTermPoint(112,22.800)
+        ],22.91));
+        termChart.Refresh();
+        var termCanvas=Field<Canvas>(termChart,"_canvas");
+        var hoverTarget=termCanvas.Children.OfType<System.Windows.Shapes.Polyline>().Single(line=>
+            AutomationProperties.GetName(line)=="VIX term curve hover target");
+        Check(Math.Abs(hoverTarget.StrokeThickness-12.0)<0.001 &&
+              hoverTarget.Stroke==Brushes.Transparent,
+            "VIX term hover corridor must be an invisible 12-pixel stroke");
+        var hoverTimer=Field<System.Windows.Threading.DispatcherTimer>(termChart,"_hoverTimer");
+        var hoverPopup=Field<Popup>(termChart,"_hoverPopup");
+        Check(hoverTimer.Interval==TimeSpan.FromMilliseconds(400) &&
+              hoverPopup.StaysOpen && !hoverPopup.IsHitTestVisible &&
+              hoverPopup.PopupAnimation==PopupAnimation.None,
+            "VIX term hover popup must wait 400 ms, persist and remain noninteractive");
+        IReadOnlyList<Point> hoverCoordinates=Field<IReadOnlyList<Point>>(termChart,"_hoverCoordinates");
+        var selectHover=typeof(ContangoChart).GetMethod("SelectHoverPoint",
+            BindingFlags.NonPublic|BindingFlags.Static)!;
+        double firstMid=(hoverCoordinates[0].X+hoverCoordinates[1].X)/2.0;
+        Check((int)selectHover.Invoke(null,[hoverCoordinates,firstMid-0.01])! == 0 &&
+              (int)selectHover.Invoke(null,[hoverCoordinates,firstMid])! == 1,
+            "VIX term hover must switch contracts at the segment midpoint");
+        string hoverText=(string)Call(termChart,"BuildHoverText",2)!;
+        Check(hoverText.Contains("M3 · 2026-11-27") &&
+              hoverText.Contains("Цена: 22.750") &&
+              hoverText.Contains("До экспирации: 81 дн.") &&
+              hoverText.Contains("Расчётная дата экспирации: 2027-02-16") &&
+              hoverText.Contains("M2→M3: -0.66% (-0.150) · бэквордация") &&
+              hoverText.Contains("M3→M4: +0.22% (+0.050) · контанго"),
+            "VIX term hover card is missing the selected contract or adjacent transitions");
+        Call(termChart,"ShowHoverHalo",2);
+        Set(termChart,"_hoverIndex",2);
+        Call(termChart,"DismissHover");
+        Check(Field<IReadOnlyList<VixTermPoint>>(termChart,"_hoverPoints").Count==4 &&
+              Field<IReadOnlyList<Point>>(termChart,"_hoverCoordinates").Count==4 &&
+              Field<int>(termChart,"_hoverIndex")==-1 &&
+              Field<System.Windows.Shapes.Ellipse?>(termChart,"_hoverHalo")==null,
+            "Leaving the VIX term curve must dismiss only the hover UI and retain curve data");
+        Call(termChart,"ShowHoverHalo",0);
+        Check(Field<System.Windows.Shapes.Ellipse?>(termChart,"_hoverHalo") is not null &&
+              ((string)Call(termChart,"BuildHoverText",0)!).Contains("M1 · 2026-11-27"),
+            "A second VIX term hover must work without RenderChart or a date change");
+        Call(termChart,"DismissHover");
+        Console.WriteLine("VIX term hover: 12 px corridor, midpoint snapping, 400 ms delay and card content passed.");
         one.IsChecked=true;Call(surface,"ApplySelectedScoreModel");
         var date=inputs[^50].Date;
         Set(surface,"_cursorDate",(DateTime?)date);
@@ -217,11 +310,10 @@ internal static class Program
         string tradingCursorText=string.Concat(tradingCursor.Inlines
             .OfType<System.Windows.Documents.Run>().Select(run=>run.Text));
         Check(tradingCursor.Visibility==Visibility.Visible &&
-              tradingCursorText.StartsWith(date.ToString("yyyy-MM-dd")+"   Active ",StringComparison.Ordinal) &&
-              tradingCursorText.Contains("%   Stop ") &&
-              !tradingCursorText.Contains("Active Deciles") &&
-              !tradingCursorText.Contains("Active Ensembles"),
-            "Trading cursor row must show date, active percentage, Stop and ensemble values: " +
+              tradingCursorText.Contains("Активные децели ") &&
+              tradingCursorText.Contains("Активные децели без люстры") &&
+              tradingCursorText.Contains("%)   Stop "),
+            "Trading cursor row must show actual and no-chandelier decile positions: " +
             $"visibility={tradingCursor.Visibility}; text={tradingCursorText}");
         Check(tradingCursor.Inlines.OfType<System.Windows.Documents.Run>().Any(run=>
               run.Text.StartsWith("ZZ1 ") && run.Foreground is SolidColorBrush brush &&
@@ -487,6 +579,30 @@ internal static class Program
                     "TradingShowTorchZz1","TradingShowTorchZz2","TradingShowTorchZz1Jordan",
                     "TradingShowTorchZz2Jordan","TradingShowEncogZz1","TradingShowEncogZz2"})
             Check(Field<CheckBox>(surface,name).IsChecked==true,$"{name} must be checked by default");
+        Check(Field<CheckBox>(surface,"TradingShowEma").IsChecked==false,
+            "Trading EMA must remain unchecked by default");
+        Field<CheckBox>(surface,"TradingShowGpuZz2").IsChecked=false;
+        Field<CheckBox>(surface,"TradingShowTorchZz1Jordan").IsChecked=false;
+        Field<CheckBox>(surface,"TradingShowEncogZz2").IsChecked=false;
+        Field<CheckBox>(surface,"TradingShowEma").IsChecked=true;
+        Check(!Field<bool>(surface,"_restoringTradingOptions"),
+            "Trading option restoration guard remained active after construction");
+        Call(surface,"TradingEnsembleOptionsChanged",
+            Field<CheckBox>(surface,"TradingShowEma"),new RoutedEventArgs());
+        Check(File.Exists(BreezeLayoutStore.FilePath),
+            $"Trading Ensemble checkbox changes did not save BreezeLayout.json; " +
+            $"path={BreezeLayoutStore.FilePath}");
+        var restoredSurface=new BreezeWindow();
+        Check(Field<CheckBox>(restoredSurface,"TradingShowGpuZz1").IsChecked==true &&
+              Field<CheckBox>(restoredSurface,"TradingShowGpuZz2").IsChecked==false &&
+              Field<CheckBox>(restoredSurface,"TradingShowTorchZz1Jordan").IsChecked==false &&
+              Field<CheckBox>(restoredSurface,"TradingShowEncogZz2").IsChecked==false &&
+              Field<CheckBox>(restoredSurface,"TradingShowEma").IsChecked==true,
+            "Trading Ensemble checkbox states were not restored in a new Breeze window");
+        Field<CheckBox>(surface,"TradingShowGpuZz2").IsChecked=true;
+        Field<CheckBox>(surface,"TradingShowTorchZz1Jordan").IsChecked=true;
+        Field<CheckBox>(surface,"TradingShowEncogZz2").IsChecked=true;
+        Field<CheckBox>(surface,"TradingShowEma").IsChecked=false;
         Check(canvas.Children.OfType<TextBlock>().Any(t=>t.Text=="Active Deciles"),
             "Default active pane title must retain the concise Active Deciles label");
         var targetPositions=Field<IReadOnlyDictionary<DateTime,TradingActivePosition>>(
@@ -504,8 +620,12 @@ internal static class Program
             surface,"_tradingActualActivePositions");
         TradingActivePosition lastActual=actualPositions[lastTradingDate];
         Check(canvas.Children.OfType<TextBlock>().Any(t=>t.Text==
-                  $"Last: {lastActual.Value:0} ({lastActual.Percentage:0.0}%)"),
-            "Decile Last label must show the actual active position");
+                  $"С люстрой: {lastActual.Value:0} ({lastActual.Percentage:0.0}%)" &&
+                  t.Foreground?.ToString()==Brushes.DarkBlue.ToString()) &&
+              canvas.Children.OfType<TextBlock>().Any(t=>t.Text==
+                  $"Без люстры: {lastTarget.Value:0} ({lastTarget.Percentage:0.0}%)" &&
+                  t.Foreground?.ToString()==Brushes.DarkOrange.ToString()),
+            "Decile summary must show actual and no-chandelier positions in matching colors");
         string analysisTitle=Field<TextBlock>(surface,"TradingAnalysisTitle").Text;
         Check(analysisTitle.Contains($"Активные ансамбли: Last {lastActual.Percentage:0.0}%") &&
               !analysisTitle.Contains("Price ") && analysisTitle.Contains("Stop "),
@@ -542,10 +662,10 @@ internal static class Program
         activeMode.SelectedIndex=0;
         tradingCursorText=string.Concat(tradingCursor.Inlines
             .OfType<System.Windows.Documents.Run>().Select(run=>run.Text));
-        Check(tradingCursorText.Contains("   Active ") && tradingCursorText.Contains("%   Stop ") &&
-              !tradingCursorText.Contains("Active Ensembles") &&
-              !tradingCursorText.Contains("Active Deciles"),
-            "Trading cursor row must retain the concise active percentage after a mode switch");
+        Check(tradingCursorText.Contains("Активные ансамбли ") &&
+              tradingCursorText.Contains("Активные ансамбли без люстры ") &&
+              tradingCursorText.Contains("%)   Stop "),
+            "Trading cursor row must show both ensemble positions after a mode switch");
         string ensembleModeReport=Field<string>(surface,"_tradingAnalysisReportText");
         Check(ensembleModeReport.Contains("Режим: ансамбль") && ensembleModeReport!=ensembleDescription,
             "Efficiency report did not switch from deciles to ensemble mode");
@@ -579,8 +699,12 @@ internal static class Program
             surface,"_tradingActualActivePositions");
         lastActual=actualPositions[lastTradingDate];
         Check(canvas.Children.OfType<TextBlock>().Any(t=>t.Text==
-                  $"Last: {lastActual.Value:0.0} ({lastActual.Percentage:0.0}%)"),
-            "Ensemble mode must show the actual mean 0..10 position");
+                  $"С люстрой: {lastActual.Value:0.0} ({lastActual.Percentage:0.0}%)" &&
+                  t.Foreground?.ToString()==Brushes.DarkBlue.ToString()) &&
+              canvas.Children.OfType<TextBlock>().Any(t=>t.Text==
+                  $"Без люстры: {lastTarget.Value:0.0} ({lastTarget.Percentage:0.0}%)" &&
+                  t.Foreground?.ToString()==Brushes.DarkOrange.ToString()),
+            "Ensemble mode must show both mean 0..10 positions");
         Check(Field<TextBlock>(surface,"TradingAnalysisTitle").Text.Contains(
                   $"Активные ансамбли: Last {lastActual.Percentage:0.0}%"),
             "Proportional mode must update the analysis title percentage");
@@ -594,8 +718,12 @@ internal static class Program
         lastActual=actualPositions[lastTradingDate];
         Check(canvas.Children.OfType<TextBlock>().Any(t=>t.Text=="Active Ensembles 0/10") &&
               canvas.Children.OfType<TextBlock>().Any(t=>t.Text==
-                  $"Last: {lastActual.Value:0.0} ({lastActual.Percentage:0.0}%)"),
-            "Quantum mode must show the actual averaged 0/10 position");
+                  $"С люстрой: {lastActual.Value:0.0} ({lastActual.Percentage:0.0}%)" &&
+                  t.Foreground?.ToString()==Brushes.DarkBlue.ToString()) &&
+              canvas.Children.OfType<TextBlock>().Any(t=>t.Text==
+                  $"Без люстры: {lastTarget.Value:0.0} ({lastTarget.Percentage:0.0}%)" &&
+                  t.Foreground?.ToString()==Brushes.DarkOrange.ToString()),
+            "Quantum mode must show actual and no-chandelier averaged 0/10 positions");
         Check(Field<string>(surface,"_tradingAnalysisReportText").Contains("квантовая позиция 0/10 по порогу 50%"),
             "Efficiency report did not switch to quantum ensemble trading");
         TextBlock quantumModeText=Field<StackPanel>(surface,"TradingAnalysisCards")

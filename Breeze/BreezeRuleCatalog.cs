@@ -203,8 +203,6 @@ internal static class BreezeRuleCatalog
         for (int index = 0; index < rules.Count; index++)
         {
             BreezeRuleEntry rule = rules[index];
-            if (rule.Number != index + 1)
-                throw new InvalidDataException($"{source}: expected permanent rule number {index + 1}, got {rule.Number}.");
             if (!string.Equals(rule.Id, M.Features[index].Id, StringComparison.Ordinal))
                 throw new InvalidDataException(
                     $"{source}: rule {rule.Number} is {rule.Id}, but the compiled detector at the same position is {M.Features[index].Id}.");

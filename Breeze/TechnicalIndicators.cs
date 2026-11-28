@@ -1,5 +1,7 @@
 namespace BreezeVL;
 
+using System.Globalization;
+
 internal sealed record TechnicalIndicatorPoint(
     DateTime Date,
     double Ema20,
@@ -16,12 +18,89 @@ internal sealed record TechnicalIndicatorSeries(
     int AgcHalfLife,
     IReadOnlyList<TechnicalIndicatorPoint> Points);
 
+internal sealed record MyRsiExitThreshold(
+    double Close,
+    double MyRsi,
+    double PreviousCentMyRsi);
+
 internal static class TechnicalIndicatorCalculator
 {
     public const int MyRsiPeriod = 14;
     public const int FastMyRsiPeriod = 10;
     public const int MyRsiSmoothPeriod = 8;
     public const int AgcHalfLife = 77;
+
+    internal static bool IsDisplayedAtLowerSaturation(double value) =>
+        double.IsFinite(value) &&
+        value.ToString("F3", CultureInfo.InvariantCulture) == "-1.000";
+
+    internal static bool IsFirstDisplayedLowerSaturation(double value, double? previousValue) =>
+        IsDisplayedAtLowerSaturation(value) &&
+        (!previousValue.HasValue || !IsDisplayedAtLowerSaturation(previousValue.Value));
+
+    internal static MyRsiExitThreshold? FindNextSessionExitThreshold(
+        PriceSeries prices,
+        DateTime selectedDate,
+        int rsiPeriod)
+    {
+        int selectedIndex = -1;
+        for (int index = 0; index < prices.Points.Count; index++)
+        {
+            if (prices.Points[index].Date.Date == selectedDate.Date)
+            {
+                selectedIndex = index;
+                break;
+            }
+        }
+        if (selectedIndex < Math.Max(MyRsiSmoothPeriod, rsiPeriod))
+            return null;
+
+        double[] source = prices.Points
+            .Take(selectedIndex + 1)
+            .Select(point => point.Close)
+            .ToArray();
+        double[] filtered = SuperSmootherRep(source, MyRsiSmoothPeriod);
+        double decay = Math.Pow(0.5, 1.0 / AgcHalfLife);
+        double peak = 0.0000001;
+        int firstValid = Math.Max(MyRsiSmoothPeriod, rsiPeriod);
+        for (int bar = firstValid; bar <= selectedIndex; bar++)
+        {
+            double rawValue = CalculateRawMyRsi(filtered, bar, rsiPeriod);
+            peak = Math.Max(peak * decay, Math.Abs(rawValue));
+        }
+
+        double currentClose = source[^1];
+        double Evaluate(double hypotheticalClose) => CalculateNextSessionMyRsi(
+            source, filtered, selectedIndex, hypotheticalClose, rsiPeriod, peak, decay);
+        bool Exits(double hypotheticalClose)
+        {
+            double value = Evaluate(hypotheticalClose);
+            return double.IsFinite(value) && value > -1.0 &&
+                   !IsDisplayedAtLowerSaturation(value);
+        }
+
+        long upperCents = Math.Max(1L, (long)Math.Ceiling(currentClose * 100.0));
+        const long MaximumSearchCents = 100_000_000L;
+        while (!Exits(upperCents / 100.0) && upperCents < MaximumSearchCents)
+            upperCents = Math.Min(MaximumSearchCents, upperCents * 2L);
+        if (!Exits(upperCents / 100.0))
+            return null;
+
+        long lowerCents = 1L;
+        while (lowerCents < upperCents)
+        {
+            long middleCents = lowerCents + (upperCents - lowerCents) / 2L;
+            if (Exits(middleCents / 100.0))
+                upperCents = middleCents;
+            else
+                lowerCents = middleCents + 1L;
+        }
+
+        double close = lowerCents / 100.0;
+        double value = Evaluate(close);
+        double previousCentValue = lowerCents > 1L ? Evaluate((lowerCents - 1L) / 100.0) : double.NaN;
+        return new MyRsiExitThreshold(close, value, previousCentValue);
+    }
 
     public static TechnicalIndicatorSeries Calculate(PriceSeries prices)
     {
@@ -93,25 +172,65 @@ internal static class TechnicalIndicatorCalculator
 
         for (int bar = firstValid; bar < source.Count; bar++)
         {
-            double up = 0.0;
-            double down = 0.0;
-            for (int offset = 0; offset < rsiPeriod; offset++)
-            {
-                double difference = filtered[bar - offset] - filtered[bar - offset - 1];
-                if (difference > 0.0)
-                    up += difference;
-                else if (difference < 0.0)
-                    down -= difference;
-            }
-
-            double total = up + down;
-            double rawValue = total == 0.0 ? 0.0 : (up - down) / total;
+            double rawValue = CalculateRawMyRsi(filtered, bar, rsiPeriod);
             peak *= decay;
             peak = Math.Max(peak, Math.Abs(rawValue));
             result[bar] = Math.Clamp(rawValue / peak, -1.0, 1.0);
         }
 
         return result;
+    }
+
+    private static double CalculateNextSessionMyRsi(
+        IReadOnlyList<double> source,
+        IReadOnlyList<double> filtered,
+        int selectedIndex,
+        double hypotheticalClose,
+        int rsiPeriod,
+        double currentPeak,
+        double decay)
+    {
+        (double a1, double a2, double b0) = SuperSmootherCoefficients(MyRsiSmoothPeriod);
+        double futureFiltered = b0 * hypotheticalClose + b0 * source[selectedIndex]
+            - a1 * filtered[selectedIndex] - a2 * filtered[selectedIndex - 1];
+
+        double up = 0.0;
+        double down = 0.0;
+        for (int offset = 0; offset < rsiPeriod; offset++)
+        {
+            double difference = offset == 0
+                ? futureFiltered - filtered[selectedIndex]
+                : filtered[selectedIndex - offset + 1] - filtered[selectedIndex - offset];
+            if (difference > 0.0)
+                up += difference;
+            else if (difference < 0.0)
+                down -= difference;
+        }
+
+        double total = up + down;
+        double rawValue = total == 0.0 ? 0.0 : (up - down) / total;
+        double futurePeak = Math.Max(currentPeak * decay, Math.Abs(rawValue));
+        return Math.Clamp(rawValue / futurePeak, -1.0, 1.0);
+    }
+
+    private static double CalculateRawMyRsi(
+        IReadOnlyList<double> filtered,
+        int bar,
+        int rsiPeriod)
+    {
+        double up = 0.0;
+        double down = 0.0;
+        for (int offset = 0; offset < rsiPeriod; offset++)
+        {
+            double difference = filtered[bar - offset] - filtered[bar - offset - 1];
+            if (difference > 0.0)
+                up += difference;
+            else if (difference < 0.0)
+                down -= difference;
+        }
+
+        double total = up + down;
+        return total == 0.0 ? 0.0 : (up - down) / total;
     }
 
     private static double[] SuperSmootherRep(IReadOnlyList<double> source, int period)
@@ -125,10 +244,7 @@ internal static class TechnicalIndicatorCalculator
             return result;
         result[1] = source[1];
 
-        double a = Math.Exp(-Math.Sqrt(2.0) * Math.PI / period);
-        double a1 = -2.0 * a * Math.Cos(Math.Sqrt(2.0) * Math.PI / period);
-        double a2 = a * a;
-        double b0 = (1.0 + a1 + a2) / 2.0;
+        (double a1, double a2, double b0) = SuperSmootherCoefficients(period);
 
         for (int index = 2; index < source.Count; index++)
         {
@@ -137,5 +253,14 @@ internal static class TechnicalIndicatorCalculator
         }
 
         return result;
+    }
+
+    private static (double A1, double A2, double B0) SuperSmootherCoefficients(int period)
+    {
+        double a = Math.Exp(-Math.Sqrt(2.0) * Math.PI / period);
+        double a1 = -2.0 * a * Math.Cos(Math.Sqrt(2.0) * Math.PI / period);
+        double a2 = a * a;
+        double b0 = (1.0 + a1 + a2) / 2.0;
+        return (a1, a2, b0);
     }
 }

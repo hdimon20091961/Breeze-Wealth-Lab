@@ -11,7 +11,7 @@ internal enum ResearchCalculationFailure
 }
 
 /// <summary>
-/// Adapter between the autonomous 75-event research model and the Breeze UI.
+/// Adapter between the autonomous 76-event research model and the Breeze UI.
 /// The calculation itself is compiled from the same source as the standalone
 /// Wealth-Lab strategy, so the DLL cannot silently drift to a different rule.
 /// </summary>
@@ -21,7 +21,8 @@ internal static class ResearchHoldConfidenceCalculator
     private static readonly string CurvePath = @"D:\fear_greed_close\vix_term_structure.csv";
     private const double BiasPct = 50.0;
 
-    public static bool TryCalculate(int profile, out HoldConfidenceSeries series, out string error,
+    public static bool TryCalculate(int profile, NasdaqRepairSeries? repairSeries,
+        out HoldConfidenceSeries series, out string error,
         out ResearchCalculationFailure failure)
     {
         try
@@ -29,12 +30,18 @@ internal static class ResearchHoldConfidenceCalculator
             IReadOnlyList<M.Row> rows = M.LoadCached(DataDirectory, CurvePath);
             double[] weights = BreezeRuleCatalog.Current.BreezeWeights(profile);
             string profileName = M.PresetName(profile);
+            IReadOnlyDictionary<DateTime, NasdaqRepairPoint> repairByDate = repairSeries?.Points
+                .ToDictionary(point => point.Date.Date)
+                ?? new Dictionary<DateTime, NasdaqRepairPoint>();
             var points = new List<HoldConfidencePoint>(rows.Count);
             for (int i = 0; i < rows.Count; i++)
             {
                 M.Row row = rows[i];
                 if (!row.Ready)
                     continue;
+                repairByDate.TryGetValue(row.Date.Date, out NasdaqRepairPoint? repairPoint);
+                M.ApplyNasdaqRepair(row, repairPoint?.ActiveStage != NasdaqRepairStage.None,
+                    repairPoint?.BarsSinceSignal ?? -1);
                 double value = M.ScoreRow(row, weights, BiasPct);
                 var contributions = M.Features
                     .Select((feature, index) => new Contribution(
@@ -72,7 +79,8 @@ internal static class ResearchHoldConfidenceCalculator
                     NegativeState(row, weights, "I"),
                     NegativeState(row, weights, "T", "E", "P", "V", "C"),
                     $"{HumanLanguage.Profile(profileName)} модель: оценка {value:F1} балла из 100; " +
-                    $"положительный фактор — {support}; отрицательный фактор — {risk}.",
+                    $"положительный фактор — {support}; отрицательный фактор — {risk}." +
+                    DescribeNasdaqRepair(repairPoint),
                     profileName,
                     support,
                     risk,
@@ -105,6 +113,20 @@ internal static class ResearchHoldConfidenceCalculator
     }
 
     private sealed record Contribution(string Id, string Name, double Value);
+
+    private static string DescribeNasdaqRepair(NasdaqRepairPoint? point)
+    {
+        if (point?.ActiveStage == NasdaqRepairStage.None || point?.SignalDate is null)
+            return string.Empty;
+        int day = point.BarsSinceSignal + 1;
+        string contribution = day switch
+        {
+            <= 48 => "Вклад Rules1 пока отложен и равен 0 до дня 49",
+            <= 64 => "активно окно D49–64: +7,5 балла Rules1",
+            _ => "активно окно D65–96: +5,0 балла Rules1"
+        };
+        return $" Nasdaq Repair начался {point.SignalDate:yyyy-MM-dd}; день {day} из 96. {contribution}.";
+    }
 
     private static string DescribeContribution(Contribution? item, bool support)
     {

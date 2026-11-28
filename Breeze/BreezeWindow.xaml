@@ -698,6 +698,105 @@
                         <local:ZweigChart x:Name="ZweigChart"/>
                     </DockPanel>
                 </TabItem>
+                <TabItem x:Name="NasdaqRepairTab">
+                    <TabItem.Header>
+                        <TextBlock Text="Nasdaq Repair" Width="112" TextAlignment="Center"/>
+                    </TabItem.Header>
+                    <Grid Background="White">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="NasdaqRepairAnalysisColumn" Width="1*" MinWidth="285"/>
+                            <ColumnDefinition Width="5"/>
+                            <ColumnDefinition x:Name="NasdaqRepairChartColumn" Width="3*" MinWidth="320"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Row="0" Grid.ColumnSpan="3" Background="White" Orientation="Horizontal"
+                                    HorizontalAlignment="Center" Margin="6,4,6,0">
+                            <TextBlock Text="Price:" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                            <CheckBox x:Name="NasdaqRepairShowSpy" Content="S&amp;P 500 (SPY)" IsChecked="True"
+                                      Margin="10,0,0,0" VerticalAlignment="Center"
+                                      Checked="NasdaqRepairPriceVisibilityChanged"
+                                      Unchecked="NasdaqRepairPriceVisibilityChanged"/>
+                            <CheckBox x:Name="NasdaqRepairShowQqq" Content="Nasdaq 100 (QQQ)" IsChecked="False"
+                                      Margin="16,0,0,0" VerticalAlignment="Center"
+                                      Checked="NasdaqRepairPriceVisibilityChanged"
+                                      Unchecked="NasdaqRepairPriceVisibilityChanged"/>
+                            <CheckBox x:Name="NasdaqRepairShowEma" Content="EMA 20/50/100/200" IsChecked="False"
+                                      Margin="16,0,0,0" VerticalAlignment="Center"
+                                      Checked="NasdaqRepairEmaVisibilityChanged"
+                                      Unchecked="NasdaqRepairEmaVisibilityChanged"/>
+                            <CheckBox x:Name="NasdaqRepairUseFirst70" Content="Учитывать First 70%" IsChecked="True"
+                                      Margin="16,0,0,0" VerticalAlignment="Center"
+                                      Checked="NasdaqRepairFirst70ModeChanged"
+                                      Unchecked="NasdaqRepairFirst70ModeChanged"/>
+                            <TextBlock Text="First 70% · Confirmed 75% · active 96 sessions"
+                                       Margin="22,0,0,0" VerticalAlignment="Center"
+                                       Foreground="#087443" FontWeight="SemiBold"/>
+                        </StackPanel>
+                        <Border x:Name="NasdaqRepairAnalysisPanel" Grid.Row="1" Grid.Column="0"
+                                Margin="5,4,2,4" Padding="12,10"
+                                Background="#F6F9FC" BorderBrush="#C7D3DF" BorderThickness="1"
+                                CornerRadius="4">
+                            <DockPanel>
+                                <Grid DockPanel.Dock="Top" Margin="0,0,0,7">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="CopyNasdaqRepairReportButton" Grid.Column="0"
+                                            Width="25" Height="24" Margin="0,0,7,0" Padding="0"
+                                            Background="Transparent" BorderBrush="#AAB8C5"
+                                            ToolTip="Скопировать весь отчёт Nasdaq Repair"
+                                            Click="CopyNasdaqRepairReportClick">
+                                        <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets"
+                                                   FontSize="13" Foreground="#25303D"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Button>
+                                    <TextBlock Grid.Column="1" Text="Состояние Nasdaq Repair"
+                                               FontSize="15" FontWeight="SemiBold" Foreground="#25303D"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                </Grid>
+                                <ScrollViewer x:Name="NasdaqRepairAnalysisScroll"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel>
+                                        <Border x:Name="NasdaqRepairEventBorder"
+                                                Margin="0,0,0,9" Padding="9,7"
+                                                Background="#FFFFFF" BorderBrush="#B9C8D5"
+                                                BorderThickness="1" CornerRadius="4">
+                                            <StackPanel>
+                                                <TextBlock x:Name="NasdaqRepairEventTitle"
+                                                           Text="NASDAQ REPAIR"
+                                                           FontSize="12.5" FontWeight="Bold"
+                                                           Foreground="#25303D" Margin="0,0,0,4"/>
+                                                <TextBlock x:Name="NasdaqRepairEventWarning"
+                                                           Text="" Visibility="Collapsed"
+                                                           TextWrapping="Wrap" FontSize="12" FontWeight="Bold"
+                                                           LineHeight="17" Foreground="#C62828" Margin="0,0,0,4"/>
+                                                <TextBlock x:Name="NasdaqRepairEventText"
+                                                           Text="Ожидание расчёта"
+                                                           TextWrapping="Wrap" FontSize="12"
+                                                           LineHeight="17" Foreground="#303840"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBlock x:Name="NasdaqRepairResearchText"
+                                                   Text="Рассчитайте данные, затем наведите курсор на график."
+                                                   TextWrapping="Wrap" FontSize="12.5" LineHeight="18"
+                                                   Foreground="#303840"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <GridSplitter x:Name="NasdaqRepairAnalysisSplitter" Grid.Row="1" Grid.Column="1"
+                                      Width="5" HorizontalAlignment="Stretch"
+                                      ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                                      Background="#D7CFBB"
+                                      DragCompleted="LayoutSplitterDragCompleted"/>
+                        <local:NasdaqRepairChart x:Name="NasdaqRepairChart" Grid.Row="1" Grid.Column="2"/>
+                    </Grid>
+                </TabItem>
                 <TabItem x:Name="ContangoTab">
                     <TabItem.Header>
                         <TextBlock Text="Contango" Width="112" TextAlignment="Center"/>

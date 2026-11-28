@@ -56,6 +56,8 @@ internal sealed record VixCurveStatePoint(
     public bool PriceStress { get; init; }
     public double? VixHighRisePct { get; init; }
     public bool VixShockFrontInversion { get; init; }
+    public bool ExpiringM1PriceSubstituted { get; init; }
+    public double? OriginalM1Price { get; init; }
     public bool TransitionConfirmationApplied { get; init; }
     public string AdjustmentExplanation { get; init; } = string.Empty;
 }
@@ -81,10 +83,44 @@ internal static class VixCurveStateClassifier
         double? spotVix,
         VixMarketStressContext? marketStress = null)
     {
-        IReadOnlyList<VixTermPoint> points = sourcePoints
+        IReadOnlyList<VixTermPoint> originalPoints = sourcePoints
             .Where(point => point.DaysToExpiration <= MaximumDays)
             .OrderBy(point => point.DaysToExpiration)
             .ToList();
+        var originalSnapshot = new VixTermSnapshot(date, date, originalPoints, spotVix);
+        int originalRising = 0;
+        int originalFalling = 0;
+        for (int index = 1; index < originalPoints.Count; index++)
+        {
+            double delta = originalPoints[index].Price - originalPoints[index - 1].Price;
+            if (delta > 0.000001)
+                originalRising++;
+            else if (delta < -0.000001)
+                originalFalling++;
+        }
+        int originalPairs = Math.Max(0, originalPoints.Count - 1);
+        double originalContangoPct = originalPoints.Count == 0
+            ? 0.0
+            : originalSnapshot.Contango30To60 * 100.0;
+        double legacyAdjacentBalance = originalPairs == 0
+            ? 0.0
+            : (originalRising - originalFalling) / (double)originalPairs;
+        double legacySlopeStrength = Math.Tanh(originalContangoPct / 5.0);
+        double legacyScore = 0.65 * legacyAdjacentBalance + 0.35 * legacySlopeStrength;
+        VixCurveState legacyState = StateForScore(legacyScore, originalPairs);
+
+        bool substituteExpiringM1 = originalPoints.Count >= 2 && spotVix.HasValue &&
+            originalPoints[0].DaysToExpiration <= 1 && spotVix.Value > originalPoints[0].Price;
+        IReadOnlyList<VixTermPoint> points;
+        if (substituteExpiringM1)
+        {
+            var adjustedPoints = originalPoints.ToArray();
+            adjustedPoints[0] = adjustedPoints[0] with { Price = adjustedPoints[1].Price };
+            points = adjustedPoints;
+        }
+        else
+            points = originalPoints;
+
         var snapshot = new VixTermSnapshot(date, date, points, spotVix);
         int rising = 0;
         int falling = 0;
@@ -123,10 +159,7 @@ internal static class VixCurveStateClassifier
         int pairs = Math.Max(0, points.Count - 1);
         double risingShare = pairs == 0 ? 0.0 : rising / (double)pairs;
         double contangoPct = points.Count == 0 ? 0.0 : snapshot.Contango30To60 * 100.0;
-        double legacyAdjacentBalance = pairs == 0 ? 0.0 : (rising - falling) / (double)pairs;
         double slopeStrength = Math.Tanh(contangoPct / 5.0);
-        double legacyScore = 0.65 * legacyAdjacentBalance + 0.35 * slopeStrength;
-        VixCurveState legacyState = StateForScore(legacyScore, pairs);
 
         IReadOnlyList<VixTermPoint> tail = points.Where(point => point.DaysToExpiration >= 90).ToList();
         double maximumTailDrawdown = MaximumDrawdownPct(tail);
@@ -171,6 +204,11 @@ internal static class VixCurveStateClassifier
         bool priceStress = marketStress is not null && marketStress.SpyReturnPct < 0.0 &&
             marketStress.Atrp1 >= 2.0 && spotAboveFront >= 3 && frontInversion;
         var explanations = new List<string>();
+        if (substituteExpiringM1)
+            explanations.Add($"для New цена истекающего M1 с DTE {originalPoints[0].DaysToExpiration} " +
+                $"заменена ценой M2 {originalPoints[1].Price:0.####}, поскольку spot VIX " +
+                $"{spotVix!.Value:0.####} выше M1 {originalPoints[0].Price:0.####}; " +
+                "контракты и сроки не сдвигались");
         if (ignoredMinorInversions > 0)
             explanations.Add($"{ignoredMinorInversions} локальных снижений до {largestIgnoredInversion:0.00}% " +
                 $"признаны незначительными (допуск {FrontTolerancePct:0.0}% для front и {TailTolerancePct:0.0}% для хвоста)");
@@ -251,6 +289,8 @@ internal static class VixCurveStateClassifier
             PriceStress = priceStress,
             VixHighRisePct = marketStress?.VixHighRisePct,
             VixShockFrontInversion = vixShockFrontInversion,
+            ExpiringM1PriceSubstituted = substituteExpiringM1,
+            OriginalM1Price = substituteExpiringM1 ? originalPoints[0].Price : null,
             AdjustmentExplanation = string.Join("; ", explanations)
         };
     }

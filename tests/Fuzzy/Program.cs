@@ -53,7 +53,7 @@ Console.WriteLine("Model position sizing: fixed 50% level, 0/10 contracts verifi
 var researchProfiles = new List<HoldConfidenceSeries>();
 for (int profile = 0; profile < 3; profile++)
 {
-    if (!ResearchHoldConfidenceCalculator.TryCalculate(profile, out HoldConfidenceSeries researchSeries,
+    if (!ResearchHoldConfidenceCalculator.TryCalculate(profile, null, out HoldConfidenceSeries researchSeries,
             out string researchError, out ResearchCalculationFailure failure))
         throw new InvalidOperationException($"Research profile {profile} failed: {researchError}");
     if (failure != ResearchCalculationFailure.None)
@@ -68,6 +68,19 @@ if (!researchProfiles[0].Points.Zip(researchProfiles[1].Points)
     !researchProfiles[1].Points.Zip(researchProfiles[2].Points)
         .Any(pair => Math.Abs(pair.First.Value - pair.Second.Value) > 0.000001))
     throw new InvalidOperationException("Soft, Standard and Hard profiles do not produce distinct histories.");
+DateTime repairDate = researchProfiles[1].Points[^1].Date;
+var repairSeries = new NasdaqRepairSeries(25, 30, 70, 75, 3, 1, 96,
+[
+    new NasdaqRepairPoint(repairDate, 80, 80, false, false, NasdaqRepairStage.Confirmed,
+        48, repairDate.AddDays(-70), 1, false, null)
+]);
+if (!ResearchHoldConfidenceCalculator.TryCalculate(1, repairSeries, out HoldConfidenceSeries repairScored,
+        out string repairError, out _) ||
+    Math.Abs(repairScored.Points[^1].Value - researchProfiles[1].Points[^1].Value - 7.5) > 0.000001 ||
+    !repairScored.Points[^1].Rationale.Contains("активно окно D49–64: +7,5", StringComparison.Ordinal) ||
+    !repairScored.Points[^1].TopContributions.Contains("отсроченное окно Nasdaq Repair: +7.5", StringComparison.Ordinal))
+    throw new InvalidOperationException($"Nasdaq Repair Rules1 injection failed: {repairError}");
+Console.WriteLine("Nasdaq Repair Rules1: delayed +7.5 score, start date and Top-10 contribution verified.");
 HoldConfidencePoint humanLanguageSample = researchProfiles[1].Points
     .Last(point => !string.IsNullOrWhiteSpace(point.ActiveEvents));
 string operationalText = $"{humanLanguageSample.MainSupport} {humanLanguageSample.MainRisk} {humanLanguageSample.ActiveEvents}";
@@ -96,12 +109,12 @@ if (exactCalculationSample.Date != new DateTime(2026, 10, 19) ||
     throw new InvalidOperationException("The top-ten contribution ranking is incomplete or inconsistent.");
 Console.WriteLine("Top-ten contribution ranking: 9 non-zero contributions, ordered by absolute influence, verified.");
 string researchHelp = BreezeResearchHelp.BuildHtml();
-if (BreezeRuleCatalog.Current.Rules.Count != 75 ||
-    BreezeRuleCatalog.Current.Rules.Select(rule => rule.Number).Distinct().Count() != 75 ||
+if (BreezeRuleCatalog.Current.Rules.Count != 76 ||
+    BreezeRuleCatalog.Current.Rules.Select(rule => rule.Number).Distinct().Count() != 76 ||
     BreezeRuleCatalog.Current.ById("R03").SoftWeight != 15 ||
     BreezeRuleCatalog.Current.ById("Z02").HardWeight != 5)
     throw new InvalidOperationException("BreezeRules.json was not loaded or validated correctly.");
-if (!researchHelp.Contains("Полный каталог 86 вычисляемых состояний", StringComparison.Ordinal) ||
+if (!researchHelp.Contains("Полный каталог 87 вычисляемых состояний", StringComparison.Ordinal) ||
     !researchHelp.Contains("T04_6", StringComparison.Ordinal) || !researchHelp.Contains("T03_1B", StringComparison.Ordinal) ||
     !researchHelp.Contains("Единый каталог правил", StringComparison.Ordinal) ||
     !researchHelp.Contains("TorchSharp, п.п.", StringComparison.Ordinal) ||

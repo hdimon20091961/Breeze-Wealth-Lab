@@ -82,6 +82,7 @@ Every horizontal viewport change must be applied to:
 - Fuzzy map;
 - Trading Ensemble (SPY/EMA, ensemble percentages, package deciles, and the selectable active-decile/active-ensemble count);
 - Titanic;
+- Nasdaq Repair (SPY/QQQ price pane, Nasdaq Up Issues and Up Volume panes);
 - Sentiment (SPY price/EMA pane and the normalized indicator pane);
 - Zweig;
 - Market Setup (SPY/rule lifecycle pane and the normalized indicator pane).
@@ -114,7 +115,7 @@ MyRSI labels and scale are shown only on the right.
 
 The participating controls are currently updated by `BreezeWindow.ApplyHistoryViewport`.
 The visible tab order is Fuzzy map, Trading Ensemble, All breadths, Contango,
-Titanic, Zweig, Sentiment, then Market Setup.
+Titanic, Zweig, Nasdaq Repair, Sentiment, then Market Setup.
 The Sentiment tab uses the same SPY price rendering as the other price panes and a
 separate indicator pane. Its current renderer auto-scales the visible selected
 values after clipping to `-1..+1`; clipping of out-of-range source values is an
@@ -332,7 +333,8 @@ must never replace a newer calculation.
 The same layout file stores every user-adjustable divider position: Fuzzy, the
 three Trading Ensemble pane boundaries, All breadths/ATRP, both Full-grid
 boundaries, the vertical and horizontal Contango proportions, Titanic, Zweig,
-Sentiment, and both Market Setup boundaries. Values are normalized ratios rather than
+the two Nasdaq Repair pane boundaries, its analysis/chart divider and its
+SPY/QQQ visibility choices, Sentiment, and both Market Setup boundaries. Values are normalized ratios rather than
 pixels, are saved when dragging ends and again when the window unloads, and are
 written through a temporary file before atomic replacement.
 Fuzzy map reserves the left one-quarter column for a compact cursor-date market
@@ -345,6 +347,11 @@ is derived exclusively from already calculated nearest-date points and must not
 trigger calculations or provider requests. Historical 20-bar Phase and EMA
 outcome summaries are also precomputed during Calculate 12 years; cursor motion
 only selects the matching summary.
+Nasdaq Repair uses the same left-card palette, copy affordance and five-pixel
+brown divider, but its report is deliberately limited to the Nasdaq Repair
+event, current Up Issues/Up Volume values, age and research interpretation.
+Its divider ratio is persisted independently. Wheel input over this report
+scrolls it and never changes the shared viewport.
 The explanation column begins with a MODEL POSITION card synchronized to the
 same cursor date. It uses the already calculated Hold and VIX/SVXY points to show
 the ten-contract target, prior-trading-day comparison, action, strongest support,
@@ -387,7 +394,7 @@ depends on the Contango tab remaining selected.
 
 `BreadthChart` (including the Market Setup price pane), `AtrpChart`,
 `FuzzyStateChart`, `TitanicChart`, `SentimentChart`,
-`ZweigChart`, and `TradingEnsembleChart` publish cursor-date changes to the common
+`ZweigChart`, `NasdaqRepairChart`, and `TradingEnsembleChart` publish cursor-date changes to the common
 `BreezeWindow.UpdateCursorValues` path. The cursor date and bottom value rows must
 remain synchronized when moving between charts and tabs.
 
