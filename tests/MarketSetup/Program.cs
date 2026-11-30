@@ -196,7 +196,7 @@ Console.WriteLine($"Rule checks passed: {setups.Points.Count} dates, 76 Russian 
 Check(Rules2MarketCatalog.Current.Entries.Count==11 && Rules2MarketCatalog.Current.RuntimeActive==9,
     "Rules2 Market Setup must expose all 11 real factors and 9 nonzero-weight factors");
 Check(MarketSetupDataLoader.TryLoad("Rules2",out MarketSetupSeries rules2Setups,out string rules2Error),rules2Error);
-var rules2Inputs=BreezeRules2.Research.ResearchData.Load(Rules2HoldConfidenceCalculator.DataDirectory,
+var rules2Inputs=BreezeRules2.Rules2InputData.Load(Rules2HoldConfidenceCalculator.DataDirectory,
     Rules2HoldConfidenceCalculator.CurvePath).Inputs;
 var rules2Features=Rules2HoldConfidenceCalculator.CalculateFeatures(rules2Inputs);
 var expectedRules2=Rules2MarketCatalog.Values(rules2Features[^1]);

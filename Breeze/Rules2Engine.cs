@@ -1,5 +1,3 @@
-// Standalone Wealth-Lab 8 combined Rules 1 + Rules 2 research strategy.
-// Open this complete file in the WL8 C# editor. No Breeze DLL installation.
 #nullable enable
 using System;
 using System.IO;
@@ -7,12 +5,8 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
-#if !RULES2_ENGINE_ONLY
-using WealthLab.Backtest;
-using WealthLab.Core;
-#endif
 
-namespace BreezeRules2.Research;
+namespace BreezeRules2;
 public readonly record struct InputRow(DateTime Date, double Open, double High, double Low, double Close,
     double Rsi, double B50, double B100, double B200, double N100,
     double E20, double E50, double E100, double E200, double EligibleB100 = double.NaN,
@@ -21,18 +15,15 @@ public readonly record struct InputRow(DateTime Date, double Open, double High, 
     double Volume = double.NaN, double AdjustedCurveRegimeScore = double.NaN);
 
 public readonly record struct FeatureRow(DateTime Date, double EarlyTurn, double Failure,
-    double Resilience, double EmaContext, double PullbackResume = 0,
-    double LowBreadthNewLow = 0, double UnconfirmedStress = 0,
-    double BreadthVelocity = 0, double EmaFanTrend = 0,
-    double RecoveryAsymmetry = 0, double VolumeConfirmation = 0,
-    double BullishBreadthEmaAlignment = 0, double BearishBreadthEmaAlignment = 0,
-    double StressBearishEmaAlignment = 0);
+    double Resilience, double EmaContext, double PullbackResume,
+    double LowBreadthNewLow, double UnconfirmedStress,
+    double BreadthVelocity, double EmaFanTrend,
+    double RecoveryAsymmetry, double VolumeConfirmation);
 
 public readonly record struct PullbackResumeSettings(int HoldSessions, int SlopeLookback,
     double MinimumSlopeTr, double CrossMarginFraction, double Ema50ToleranceFraction,
     bool RequireBullOrder)
 {
-    public static PullbackResumeSettings Default => new(5, 5, 0, 0, 0, true);
     public void Validate()
     {
         if (HoldSessions < 2 || SlopeLookback < 1)
@@ -43,11 +34,9 @@ public readonly record struct PullbackResumeSettings(int HoldSessions, int Slope
             throw new ArgumentException("Invalid H03 threshold.");
     }
 }
-
 public readonly record struct LowBreadthNewLowSettings(int PriceLookback, double BreadthUpperLevel,
     double ParticipantToleranceSteps, double ExtraTolerancePoints, double MinimumPriceBreakFraction)
 {
-    public static LowBreadthNewLowSettings Default => new(20, 10, 1, 0, 0);
     public void Validate()
     {
         if (PriceLookback < 2) throw new ArgumentException("H06 price lookback must be at least 2.");
@@ -63,7 +52,6 @@ public readonly record struct UnconfirmedStressSettings(int MinimumAgeSessions,
     double RsiUpperLevel, double Ema20MarginFraction, double MinimumFrontSpreadPct,
     int MinimumM1Days)
 {
-    public static UnconfirmedStressSettings Default => new(1, 0, 0, 0, 0);
     public void Validate()
     {
         if (MinimumAgeSessions < 1 || MinimumAgeSessions > 100)
@@ -80,7 +68,6 @@ public readonly record struct BreadthVelocitySettings(int LookbackSessions,
     double SpeedScalePointsPerSession, int MinimumAgreementCount,
     double MaximumVelocitySpread, double MinimumMeanAbsoluteSpeed)
 {
-    public static BreadthVelocitySettings Default => new(5, 1, 3, 10, 0);
     public void Validate()
     {
         if (LookbackSessions < 1 || LookbackSessions > 100)
@@ -97,7 +84,6 @@ public readonly record struct EmaFanTrendSettings(int SlopeLookbackSessions,
     double StrengthScale, double SlopeMultiplier, int MinimumAgreementCount,
     double MinimumStrength)
 {
-    public static EmaFanTrendSettings Default => new(5, 1, 5, 4, 0);
     public void Validate()
     {
         if (SlopeLookbackSessions < 1 || SlopeLookbackSessions > 100)
@@ -112,10 +98,8 @@ public readonly record struct EmaFanTrendSettings(int SlopeLookbackSessions,
 
 public readonly record struct RecoveryAsymmetrySettings(double MinimumDrawdownFraction,
     double MinimumRecoveryFraction, int MinimumFallAge, int MaximumRecoveryAge,
-    double AsymmetryScale)
+    double AsymmetryScale, int PeakLookbackSessions)
 {
-    public const int PeakLookbackSessions = 63;
-    public static RecoveryAsymmetrySettings Default => new(0.02, 0, 0, 20, 1);
     public void Validate()
     {
         if (!double.IsFinite(MinimumDrawdownFraction) || MinimumDrawdownFraction < 0 || MinimumDrawdownFraction > 1
@@ -131,7 +115,6 @@ public readonly record struct VolumeConfirmationSettings(int MedianLookbackSessi
     double VolumeRatioCap, double MinimumPriceMoveAtr, double FeatureScale,
     double MinimumVolumeRatio)
 {
-    public static VolumeConfirmationSettings Default => new(20, 2, 0, 0.5, 1);
     public void Validate()
     {
         if (MedianLookbackSessions < 2 || MedianLookbackSessions > 252)
@@ -151,7 +134,6 @@ public readonly record struct FeatureSettings(double SaturationThreshold, int Ri
     double MinimumB50Decline, double MinimumB200Increase,
     double MinimumBullishBodyFraction)
 {
-    public static FeatureSettings Default => new(-1, 3, 5, 3, 5, 20, 50, 50, 0, 0, 0);
     public void Validate()
     {
         if (!double.IsFinite(SaturationThreshold) || SaturationThreshold < -1 || SaturationThreshold > 1)
@@ -172,43 +154,46 @@ public readonly record struct FeatureSettings(double SaturationThreshold, int Ri
     }
 }
 
-public readonly record struct ScoreWeights(double Failure, double Resilience, double EmaContext,
-    double PullbackResume = 0, double LowBreadthNewLow = 0, double UnconfirmedStress = 0,
-    double BreadthVelocity = 0, double EmaFanTrend = 0, double RecoveryAsymmetry = 0,
-    double VolumeConfirmation = 0, double BullishBreadthEmaAlignment = 0,
-    double BearishBreadthEmaAlignment = 0, double StressBearishEmaAlignment = 0,
-    double EarlyTurn = 1)
+public readonly record struct ScoreWeights(
+    double EarlyTurn, double Failure, double Resilience, double EmaContext,
+    double PullbackResume, double LowBreadthNewLow, double UnconfirmedStress,
+    double BreadthVelocity, double EmaFanTrend, double RecoveryAsymmetry,
+    double VolumeConfirmation)
 {
     private double Denominator => Math.Abs(EarlyTurn) + Math.Abs(Failure) + Math.Abs(Resilience)
         + Math.Abs(EmaContext) + Math.Abs(PullbackResume) + Math.Abs(LowBreadthNewLow)
         + Math.Abs(UnconfirmedStress) + Math.Abs(BreadthVelocity) + Math.Abs(EmaFanTrend)
-        + Math.Abs(RecoveryAsymmetry) + Math.Abs(VolumeConfirmation)
-        + Math.Abs(BullishBreadthEmaAlignment) + Math.Abs(BearishBreadthEmaAlignment)
-        + Math.Abs(StressBearishEmaAlignment);
-    public double MinimumScore => 50 + 50 * (Math.Min(0, EarlyTurn) + Math.Min(0, Failure) + Math.Min(0, Resilience)
+        + Math.Abs(RecoveryAsymmetry) + Math.Abs(VolumeConfirmation);
+
+    public double MinimumScore => 50 + 50 * (
+        Math.Min(0, EarlyTurn) + Math.Min(0, Failure) + Math.Min(0, Resilience)
         - Math.Abs(EmaContext) + Math.Min(0, PullbackResume) + Math.Min(0, LowBreadthNewLow)
         + Math.Min(0, UnconfirmedStress) - Math.Abs(BreadthVelocity)
         - Math.Abs(EmaFanTrend) + Math.Min(0, RecoveryAsymmetry)
-        - Math.Abs(VolumeConfirmation) + Math.Min(0, BullishBreadthEmaAlignment)
-        + Math.Min(0, BearishBreadthEmaAlignment) + Math.Min(0, StressBearishEmaAlignment)) / Denominator;
-    public double MaximumScore => 50 + 50 * (Math.Max(0, EarlyTurn) + Math.Max(0, Failure) + Math.Max(0, Resilience)
+        - Math.Abs(VolumeConfirmation)) / Denominator;
+
+    public double MaximumScore => 50 + 50 * (
+        Math.Max(0, EarlyTurn) + Math.Max(0, Failure) + Math.Max(0, Resilience)
         + Math.Abs(EmaContext) + Math.Max(0, PullbackResume) + Math.Max(0, LowBreadthNewLow)
         + Math.Max(0, UnconfirmedStress) + Math.Abs(BreadthVelocity)
         + Math.Abs(EmaFanTrend) + Math.Max(0, RecoveryAsymmetry)
-        + Math.Abs(VolumeConfirmation) + Math.Max(0, BullishBreadthEmaAlignment)
-        + Math.Max(0, BearishBreadthEmaAlignment) + Math.Max(0, StressBearishEmaAlignment)) / Denominator;
+        + Math.Abs(VolumeConfirmation)) / Denominator;
+
     public double NormalizedScore(FeatureRow row)
     {
-        // Unknown is never a neutral vote; all eleven final feature weights are explicit.
-        double sum = EarlyTurn * row.EarlyTurn;
-        if (!double.IsFinite(sum)) return double.NaN;
+        double sum = 0;
         void Add(double weight, double value)
         {
             if (!double.IsFinite(weight)) throw new ArgumentException("Nonfinite weight");
             if (weight == 0) return;
+            if (!double.IsFinite(value)) { sum = double.NaN; return; }
             sum += weight * value;
         }
-        Add(Failure, row.Failure); Add(Resilience, row.Resilience); Add(EmaContext, row.EmaContext);
+
+        Add(EarlyTurn, row.EarlyTurn);
+        Add(Failure, row.Failure);
+        Add(Resilience, row.Resilience);
+        Add(EmaContext, row.EmaContext);
         Add(PullbackResume, row.PullbackResume);
         Add(LowBreadthNewLow, row.LowBreadthNewLow);
         Add(UnconfirmedStress, row.UnconfirmedStress);
@@ -216,9 +201,7 @@ public readonly record struct ScoreWeights(double Failure, double Resilience, do
         Add(EmaFanTrend, row.EmaFanTrend);
         Add(RecoveryAsymmetry, row.RecoveryAsymmetry);
         Add(VolumeConfirmation, row.VolumeConfirmation);
-        Add(BullishBreadthEmaAlignment, row.BullishBreadthEmaAlignment);
-        Add(BearishBreadthEmaAlignment, row.BearishBreadthEmaAlignment);
-        Add(StressBearishEmaAlignment, row.StressBearishEmaAlignment);
+
         if (!double.IsFinite(sum)) return double.NaN;
         if (!(Denominator > 0) || !double.IsFinite(Denominator))
             throw new ArgumentException("At least one finite nonzero Rules 2 weight is required.");
@@ -262,51 +245,6 @@ public static class Rules2Engine
     public const double SaturationEpsilon = 1e-6;
     private static bool Fin(params double[] values) => values.All(double.IsFinite);
     private static double[] Breadths(InputRow row) => [row.B50, row.B100, row.B200, row.N100];
-
-    public static ReadOnlyCollection<FeatureRow> Calculate(IReadOnlyList<InputRow> rows) =>
-        Calculate(rows, FeatureSettings.Default, PullbackResumeSettings.Default,
-            LowBreadthNewLowSettings.Default, UnconfirmedStressSettings.Default,
-            BreadthVelocitySettings.Default, EmaFanTrendSettings.Default);
-
-    public static ReadOnlyCollection<FeatureRow> Calculate(IReadOnlyList<InputRow> rows, FeatureSettings settings) =>
-        Calculate(rows, settings, PullbackResumeSettings.Default,
-            LowBreadthNewLowSettings.Default, UnconfirmedStressSettings.Default,
-            BreadthVelocitySettings.Default, EmaFanTrendSettings.Default);
-
-    public static ReadOnlyCollection<FeatureRow> Calculate(IReadOnlyList<InputRow> rows,
-        FeatureSettings settings, PullbackResumeSettings h03) =>
-        Calculate(rows, settings, h03, LowBreadthNewLowSettings.Default,
-            UnconfirmedStressSettings.Default, BreadthVelocitySettings.Default,
-            EmaFanTrendSettings.Default, RecoveryAsymmetrySettings.Default);
-
-    public static ReadOnlyCollection<FeatureRow> Calculate(IReadOnlyList<InputRow> rows,
-        FeatureSettings settings, PullbackResumeSettings h03, LowBreadthNewLowSettings h06)
-        => Calculate(rows, settings, h03, h06, UnconfirmedStressSettings.Default,
-            BreadthVelocitySettings.Default, EmaFanTrendSettings.Default);
-
-    public static ReadOnlyCollection<FeatureRow> Calculate(IReadOnlyList<InputRow> rows,
-        FeatureSettings settings, PullbackResumeSettings h03, LowBreadthNewLowSettings h06,
-        UnconfirmedStressSettings h05)
-        => Calculate(rows, settings, h03, h06, h05, BreadthVelocitySettings.Default,
-            EmaFanTrendSettings.Default);
-
-    public static ReadOnlyCollection<FeatureRow> Calculate(IReadOnlyList<InputRow> rows,
-        FeatureSettings settings, PullbackResumeSettings h03, LowBreadthNewLowSettings h06,
-        UnconfirmedStressSettings h05, BreadthVelocitySettings f01)
-        => Calculate(rows, settings, h03, h06, h05, f01, EmaFanTrendSettings.Default);
-
-    public static ReadOnlyCollection<FeatureRow> Calculate(IReadOnlyList<InputRow> rows,
-        FeatureSettings settings, PullbackResumeSettings h03, LowBreadthNewLowSettings h06,
-        UnconfirmedStressSettings h05, BreadthVelocitySettings f01, EmaFanTrendSettings f02)
-        => Calculate(rows, settings, h03, h06, h05, f01, f02,
-            RecoveryAsymmetrySettings.Default);
-
-    public static ReadOnlyCollection<FeatureRow> Calculate(IReadOnlyList<InputRow> rows,
-        FeatureSettings settings, PullbackResumeSettings h03, LowBreadthNewLowSettings h06,
-        UnconfirmedStressSettings h05, BreadthVelocitySettings f01, EmaFanTrendSettings f02,
-        RecoveryAsymmetrySettings f03)
-        => Calculate(rows, settings, h03, h06, h05, f01, f02, f03,
-            VolumeConfirmationSettings.Default);
 
     public static ReadOnlyCollection<FeatureRow> Calculate(IReadOnlyList<InputRow> rows,
         FeatureSettings settings, PullbackResumeSettings h03, LowBreadthNewLowSettings h06,
@@ -524,10 +462,10 @@ public static class Rules2Engine
             }
 
             double recoveryAsymmetry = double.NaN;
-            int recoveryStart = i - RecoveryAsymmetrySettings.PeakLookbackSessions + 1;
+            int recoveryStart = i - f03.PeakLookbackSessions + 1;
             if (recoveryStart >= 0)
             {
-                bool known = Enumerable.Range(recoveryStart, RecoveryAsymmetrySettings.PeakLookbackSessions)
+                bool known = Enumerable.Range(recoveryStart, f03.PeakLookbackSessions)
                     .All(k => Fin(rows[k].Close) && rows[k].Close > 0);
                 if (known)
                 {
@@ -594,49 +532,37 @@ public static class Rules2Engine
                     }
                 }
             }
-
-            double bullishBreadthEmaAlignment = Fin(breadthVelocity, emaFanTrend)
-                ? Math.Max(0, breadthVelocity) * Math.Max(0, emaFanTrend) : double.NaN;
-            double bearishBreadthEmaAlignment = Fin(breadthVelocity, emaFanTrend)
-                ? Math.Max(0, -breadthVelocity) * Math.Max(0, -emaFanTrend) : double.NaN;
-            double stressBearishEmaAlignment = Fin(unconfirmedStress, emaFanTrend)
-                ? unconfirmedStress * Math.Max(0, -emaFanTrend) : double.NaN;
             output[i] = new(r.Date, early, failure, resilience, context, pullbackResume,
                 lowBreadthNewLow, unconfirmedStress, breadthVelocity, emaFanTrend,
-                recoveryAsymmetry, volumeConfirmation, bullishBreadthEmaAlignment,
-                bearishBreadthEmaAlignment, stressBearishEmaAlignment);
+                recoveryAsymmetry, volumeConfirmation);
         }
         return Array.AsReadOnly(output);
     }
 }
 
-public sealed class ResearchData
+/// <summary>Loads the dated market inputs consumed by the production Rules2 engine.</summary>
+public sealed class Rules2InputData
 {
-    public const string DefaultDirectory = @"D:\CODEX_PRG\Breadth\research\rules2_wl8_v1\data";
-    public const string DefaultRules2VixPath = @"D:\fear_greed_close\vix_term_structure_rules2.csv";
-    // One immutable snapshot per WL process, all optimisation instances share only readonly values.
-    private static readonly Lazy<ResearchData> Shared = new(() => Load(DefaultDirectory), true);
-    public static ResearchData Default => Shared.Value;
     public ReadOnlyCollection<InputRow> Inputs { get; }
-    public ReadOnlyCollection<FeatureRow> Features { get; }
     public IReadOnlyDictionary<DateTime, int> ByDate { get; }
-    private ResearchData(List<InputRow> inputs)
-    {
-        Inputs = inputs.AsReadOnly(); Features = Rules2Engine.Calculate(Inputs);
-        ByDate = new ReadOnlyDictionary<DateTime, int>(inputs.Select((r, i) => (r.Date, i)).ToDictionary(x => x.Date, x => x.i));
-    }
-    public static ResearchData Load(string directory) => Load(directory, DefaultRules2VixPath);
 
-    public static ResearchData Load(string directory, string rules2VixPath)
+    private Rules2InputData(List<InputRow> inputs)
     {
-        // Read the six CSV files directly. No JSON or additional assembly references.
+        Inputs = inputs.AsReadOnly();
+        ByDate = new ReadOnlyDictionary<DateTime, int>(inputs
+            .Select((row, index) => (row.Date, index))
+            .ToDictionary(item => item.Date, item => item.index));
+    }
+
+    public static Rules2InputData Load(string directory, string rules2VixPath)
+    {
         var price = Read(directory, "SPY.csv");
         var tech = Read(directory, "spy_ema_myrsi_agc.csv");
         var breadth = new[] { "sp500_sma50.csv", "sp500_sma100.csv", "sp500_sma200.csv", "nasdaq100_sma100.csv" }
-            .Select(f => Read(directory, f)).ToArray();
+            .Select(file => Read(directory, file)).ToArray();
         var vix = ReadPath(rules2VixPath);
         var inputs = new List<InputRow>();
-        foreach (var (date, p) in price.OrderBy(x => x.Key))
+        foreach (var (date, p) in price.OrderBy(item => item.Key))
         {
             tech.TryGetValue(date, out var t);
             var b = breadth.Select(table => table.GetValueOrDefault(date)).ToArray();
@@ -651,9 +577,9 @@ public sealed class ResearchData
         foreach (var row in inputs)
         {
             bool Bad(double value, double low, double high) => double.IsFinite(value) && (value < low || value > high);
-            if (Bad(row.Rsi, -1.000001, 1.000001) || new[] {row.B50,row.B100,row.B200,row.N100}.Any(v=>Bad(v,0,100)))
+            if (Bad(row.Rsi, -1.000001, 1.000001) || new[] { row.B50, row.B100, row.B200, row.N100 }.Any(value => Bad(value, 0, 100)))
                 throw new InvalidDataException($"Invalid RSI/breadth range on {row.Date:yyyy-MM-dd}");
-            if (new[] {row.Open,row.High,row.Low,row.Close,row.E20,row.E50,row.E100,row.E200}.Any(v=>double.IsFinite(v)&&v<=0))
+            if (new[] { row.Open, row.High, row.Low, row.Close, row.E20, row.E50, row.E100, row.E200 }.Any(value => double.IsFinite(value) && value <= 0))
                 throw new InvalidDataException($"Nonpositive price/EMA on {row.Date:yyyy-MM-dd}");
             if (double.IsFinite(row.EligibleB100) && row.EligibleB100 <= 0)
                 throw new InvalidDataException($"Nonpositive B100 eligible count on {row.Date:yyyy-MM-dd}");
@@ -665,15 +591,18 @@ public sealed class ResearchData
                 throw new InvalidDataException($"Nonpositive ATRP on {row.Date:yyyy-MM-dd}");
             if (double.IsFinite(row.Volume) && row.Volume <= 0)
                 throw new InvalidDataException($"Nonpositive SPY volume on {row.Date:yyyy-MM-dd}");
-            if (new[] {row.Open,row.High,row.Low,row.Close}.All(double.IsFinite)
-                && (row.Low>Math.Min(row.Open,row.Close) || row.High<Math.Max(row.Open,row.Close)))
+            if (new[] { row.Open, row.High, row.Low, row.Close }.All(double.IsFinite)
+                && (row.Low > Math.Min(row.Open, row.Close) || row.High < Math.Max(row.Open, row.Close)))
                 throw new InvalidDataException($"Invalid SPY OHLC on {row.Date:yyyy-MM-dd}");
         }
-        return new(inputs);
+        return new Rules2InputData(inputs);
     }
-    private static double Get(Dictionary<string, double>? row, string name) => row?.GetValueOrDefault(name, double.NaN) ?? double.NaN;
-    private static Dictionary<DateTime, Dictionary<string, double>> Read(string directory, string file)
-        => ReadPath(Path.Combine(directory, file));
+
+    private static double Get(Dictionary<string, double>? row, string name) =>
+        row?.GetValueOrDefault(name, double.NaN) ?? double.NaN;
+
+    private static Dictionary<DateTime, Dictionary<string, double>> Read(string directory, string file) =>
+        ReadPath(Path.Combine(directory, file));
 
     private static Dictionary<DateTime, Dictionary<string, double>> ReadPath(string path)
     {
@@ -689,270 +618,11 @@ public sealed class ResearchData
             if (cells.Length != header.Length) throw new InvalidDataException("Column count: " + path);
             var date = DateTime.ParseExact(cells[0], "yyyy-MM-dd", CultureInfo.InvariantCulture);
             var values = new Dictionary<string, double>(StringComparer.Ordinal);
-            for (int i = 1; i < header.Length; i++) values[header[i]] = double.TryParse(cells[i], NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v) ? v : double.NaN;
+            for (int index = 1; index < header.Length; index++)
+                values[header[index]] = double.TryParse(cells[index], NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+                    && double.IsFinite(value) ? value : double.NaN;
             if (!table.TryAdd(date, values)) throw new InvalidDataException("Duplicate date: " + path);
         }
         return table;
     }
 }
-
-public sealed class Rules1FeatureData
-{
-    public const string DefaultPath = @"D:\CODEX_PRG\Breadth\research\model_comparison_20261028\rules1_daily.csv";
-    private static readonly Lazy<Rules1FeatureData> Shared = new(() => Load(DefaultPath), true);
-    public static Rules1FeatureData Default => Shared.Value;
-    public ReadOnlyCollection<DateTime> Dates { get; }
-    public ReadOnlyCollection<double[]> Values { get; }
-    public IReadOnlyDictionary<DateTime, int> ByDate { get; }
-
-    private Rules1FeatureData(List<DateTime> dates, List<double[]> values)
-    {
-        Dates = dates.AsReadOnly();
-        Values = values.AsReadOnly();
-        ByDate = new ReadOnlyDictionary<DateTime, int>(dates.Select((date, i) => (date, i))
-            .ToDictionary(x => x.date, x => x.i));
-    }
-
-    public static Rules1FeatureData Load(string path)
-    {
-        if (!File.Exists(path)) throw new FileNotFoundException("Rules 1 feature snapshot is missing.", path);
-        using var reader = new StreamReader(path);
-        string? headerLine = reader.ReadLine();
-        if (headerLine is null) throw new InvalidDataException("Rules 1 feature snapshot is empty.");
-        string[] header = headerLine.Split(',');
-        var indexes = Rules1FeatureIds.Select(id => Array.IndexOf(header, id)).ToArray();
-        if (indexes.Any(i => i < 0)) throw new InvalidDataException("Rules 1 feature snapshot has missing columns.");
-        int dateIndex = Array.IndexOf(header, "Date"), readyIndex = Array.IndexOf(header, "Ready");
-        if (dateIndex < 0 || readyIndex < 0) throw new InvalidDataException("Rules 1 Date/Ready columns are missing.");
-        var dates = new List<DateTime>();
-        var values = new List<double[]>();
-        string? line;
-        while ((line = reader.ReadLine()) is not null)
-        {
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            string[] cells = line.Split(',');
-            if (cells.Length != header.Length) throw new InvalidDataException("Rules 1 snapshot column count mismatch.");
-            DateTime date = DateTime.ParseExact(cells[dateIndex], "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            double[] row = Enumerable.Repeat(double.NaN, Rules1FeatureIds.Length).ToArray();
-            bool ready = cells[readyIndex] == "1";
-            if (ready)
-            {
-                for (int i = 0; i < indexes.Length; i++)
-                {
-                    if (!double.TryParse(cells[indexes[i]], NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
-                        || !double.IsFinite(value) || value < -1.000000001 || value > 1.000000001)
-                        throw new InvalidDataException($"Invalid Rules 1 {Rules1FeatureIds[i]} on {date:yyyy-MM-dd}.");
-                    row[i] = Math.Clamp(value, -1, 1);
-                }
-            }
-            dates.Add(date); values.Add(row);
-        }
-        if (dates.Count == 0) throw new InvalidDataException("Rules 1 feature snapshot contains no rows.");
-        return new Rules1FeatureData(dates, values);
-    }
-
-    public static readonly string[] Rules1FeatureIds =
-    {
-        "T01","T02","T03","T04","T05","T06","T07","T08","T09","T10",
-        "E01","E02","E03","E04","E05","E06","E07",
-        "R01","R02","R03","R04","R05","R06","R07","R08",
-        "B01","B02","B03","B04","B05","B06","B07","B08","B09","B10","B11","B12","B13","B14",
-        "P01","P02","P03","P04","P05","P06",
-        "V01","V02","V03","V04","V05","V06","V07","V08",
-        "Z01","Z02","Z03","Z04","I01","I02","I03",
-        "C01","C02","C03","C04","C05","C06","C07","C08","C09","C10","C11","C12",
-        "U01","U02","U03"
-    };
-}
-
-#if !RULES2_ENGINE_ONLY
-public sealed class Rules1Rules2CombinedResearchStrategy : UserStrategyBase
-{
-    public override string StrategyName => "Breeze Rules 1 + Rules 2 — all normalized weights";
-    public override string Description => "Equal-weight combination of independently L1-normalized Rules 1 and Rules 2 scores. All 75 Rules 1 weights and seven variable Rules 2 weights have ±5% optimization ranges. Four accepted Rules 2 weights remain fixed in scoring.";
-    private const double Rules1Scale = 21.0;   // 1.05 * max |Standard weight| (20)
-    private const double Rules2Scale = 4.725;  // 1.05 * max |accepted weight| (4.5)
-    private const double EntryScore = 55.0;
-    private const double ExitScore = 50.0;
-    private const int Rules2ParameterCount = 7;
-    private const int ParameterDigits = 6;
-    private TimeSeries _rules1Score = null!, _rules2Score = null!, _combinedScore = null!;
-    private TimeSeries _target = null!, _actual = null!;
-    private bool _loggedExecutionStart;
-    private static readonly FeatureSettings FinalSettings = new(
-        -0.9, 3, 6, 3, 11, 35, 67.5, 57.5, 7.5, 2.5, 0.10);
-    private static readonly LowBreadthNewLowSettings FinalH06 = new(20, 10, 1, 0, 0);
-    private static readonly UnconfirmedStressSettings FinalH05 = new(4, -0.2, 0, 0.5, 0);
-    private static readonly BreadthVelocitySettings FinalF01 = new(7, 1.5, 3, 5, 0.5);
-    private static readonly EmaFanTrendSettings FinalF02 = new(4, 1.5, 5, 7, 0.25);
-    private static readonly RecoveryAsymmetrySettings FinalF03 = new(0.02, 0, 0, 20, 1);
-    private static readonly VolumeConfirmationSettings FinalF04 = new(10, 2, 0.25, 0.5, 1.5);
-    private static readonly Lazy<ReadOnlyCollection<FeatureRow>> CachedFinalFeatures = new(() =>
-    {
-        var data = ResearchData.Default;
-        return Rules2Engine.Calculate(data.Inputs, FinalSettings, PullbackResumeSettings.Default,
-            FinalH06, FinalH05, FinalF01, FinalF02, FinalF03, FinalF04);
-    }, true);
-    private static readonly double[] Rules1StandardRaw =
-    {
-         0, 0,15, 0, 5,10,-10, 5,-10, 0,
-        -5, 5, 0, 0,10,10,  0,
-        10, 0,15, 0, 0, 0, 0, 0,
-        15,20, 5, 0, 0, 0,-10,10, 5, 0, 0, 0, 0, 0,
-         0,10,-10, 0, 5, 0,
-         5, 0,-5,-5, 0, 0,-5,10,
-         0, 5, 5, 0,-5, 0, 0,
-        10, 0, 0, 0,10, 0, 0,-10, 0, 0, 0, 0,
-         0, 0, 0
-    };
-
-    public Rules1Rules2CombinedResearchStrategy()
-    {
-        StartIndex = 0;
-        AddRelativeParameter("R2 H02 failure", -4.50 / Rules2Scale);
-        AddRelativeParameter("R2 H03 pullback resume", 1.00 / Rules2Scale);
-        AddRelativeParameter("R2 H04 resilience", -2.50 / Rules2Scale);
-        AddRelativeParameter("R2 H06 low breadth new low", 0.00);
-        AddRelativeParameter("R2 EMA context", -1.50 / Rules2Scale);
-        AddRelativeParameter("R2 F03 recovery asymmetry", 0.00);
-        AddRelativeParameter("R2 F04 volume confirmation", -1.00 / Rules2Scale);
-
-        if (Rules1StandardRaw.Length != Rules1FeatureData.Rules1FeatureIds.Length)
-            throw new InvalidOperationException("Rules 1 weight catalog length mismatch.");
-        for (int i = 0; i < Rules1StandardRaw.Length; i++)
-        {
-            double normalized = Rules1StandardRaw[i] / Rules1Scale;
-            AddRelativeParameter($"R1 {i + 1:00} {Rules1FeatureData.Rules1FeatureIds[i]}", normalized);
-        }
-    }
-
-    private void AddRelativeParameter(string name, double value)
-    {
-        // WL8 derives decimal precision from Step. Periodic binary/decimal fractions
-        // can make its detector request Math.Round(..., 16), which .NET rejects.
-        value = Math.Round(value, ParameterDigits, MidpointRounding.AwayFromZero);
-        double delta = Math.Round(value == 0 ? 0.05 : Math.Abs(value) * 0.05,
-            ParameterDigits, MidpointRounding.AwayFromZero);
-        double minimum = Math.Round(Math.Max(-1, value - delta), ParameterDigits,
-            MidpointRounding.AwayFromZero);
-        double maximum = Math.Round(Math.Min(1, value + delta), ParameterDigits,
-            MidpointRounding.AwayFromZero);
-        AddParameter(name, ParameterType.Double, value, minimum, maximum, delta);
-    }
-
-    public override void Initialize(BarHistory bars)
-    {
-        _loggedExecutionStart = false;
-        if (!string.Equals(bars.Symbol, "SPY", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Block 1 supports SPY Daily only.");
-        var settings = FinalSettings;
-        settings.Validate();
-        var h03 = PullbackResumeSettings.Default;
-        h03.Validate();
-        FinalH06.Validate();
-        FinalH05.Validate();
-        FinalF01.Validate();
-        FinalF02.Validate();
-        FinalF03.Validate();
-        FinalF04.Validate();
-        var rules2Weights = new ScoreWeights(
-            Failure: Parameters[0].AsDouble,
-            Resilience: Parameters[2].AsDouble,
-            EmaContext: Parameters[4].AsDouble,
-            PullbackResume: Parameters[1].AsDouble,
-            LowBreadthNewLow: Parameters[3].AsDouble,
-            UnconfirmedStress: -0.25 / Rules2Scale,
-            BreadthVelocity: 0.475 / Rules2Scale,
-            EmaFanTrend: 1.75 / Rules2Scale,
-            RecoveryAsymmetry: Parameters[5].AsDouble,
-            VolumeConfirmation: Parameters[6].AsDouble,
-            EarlyTurn: 1.00 / Rules2Scale);
-        double[] rules1Weights = Enumerable.Range(0, Rules1StandardRaw.Length)
-            .Select(i => Parameters[Rules2ParameterCount + i].AsDouble).ToArray();
-        double rules1Denominator = rules1Weights.Sum(Math.Abs);
-        if (!(rules1Denominator > 0) || !double.IsFinite(rules1Denominator))
-            throw new InvalidOperationException("At least one nonzero Rules 1 weight is required.");
-        var data = ResearchData.Default;
-        var features = CachedFinalFeatures.Value;
-        var rules1 = Rules1FeatureData.Default;
-        _rules1Score = new TimeSeries(bars.DateTimes, double.NaN);
-        _rules2Score = new TimeSeries(bars.DateTimes, double.NaN);
-        _combinedScore = new TimeSeries(bars.DateTimes, double.NaN);
-        _target = new TimeSeries(bars.DateTimes, double.NaN);
-        _actual = new TimeSeries(bars.DateTimes, double.NaN);
-        int matched = 0, available = 0;
-        DateTime? previous = null;
-        for (int i = 0; i < bars.Count; i++)
-        {
-            var date = bars.DateTimes[i].Date;
-            if (previous.HasValue && date <= previous.Value) throw new InvalidOperationException("Use SPY Daily, one bar per date.");
-            previous = date;
-            if (!data.ByDate.TryGetValue(date, out int row)) continue;
-            var p = data.Inputs[row];
-            foreach (var pair in new[] { (bars.Open[i], p.Open), (bars.High[i], p.High), (bars.Low[i], p.Low), (bars.Close[i], p.Close) })
-                if (!double.IsFinite(pair.Item1) || Math.Abs(pair.Item1 - pair.Item2) > 1e-6 * Math.Max(1, Math.Abs(pair.Item2)))
-                    throw new InvalidOperationException($"SPY OHLC differs from snapshot on {date:yyyy-MM-dd}. Use matching provider/adjustment settings.");
-            if (!rules1.ByDate.TryGetValue(date, out int rules1Row)) continue;
-            double[] values = rules1.Values[rules1Row];
-            if (values.Any(v => !double.IsFinite(v))) continue;
-            double rules1Normalized = 0;
-            for (int k = 0; k < rules1Weights.Length; k++) rules1Normalized += rules1Weights[k] * values[k];
-            rules1Normalized = Math.Clamp(rules1Normalized / rules1Denominator, -1, 1);
-            double rules2Normalized = rules2Weights.NormalizedScore(features[row]);
-            matched++;
-            _rules1Score[i] = 50 + 50 * rules1Normalized;
-            _rules2Score[i] = double.IsFinite(rules2Normalized) ? 50 + 50 * rules2Normalized : double.NaN;
-            _combinedScore[i] = double.IsFinite(rules2Normalized)
-                ? 50 + 50 * (rules1Normalized + rules2Normalized) / 2.0 : double.NaN;
-            if (double.IsFinite(_combinedScore[i])) available++;
-        }
-        if (matched == 0) throw new InvalidOperationException("No dates are common to the Rules 1 and Rules 2 snapshots.");
-        if (available == 0) throw new InvalidOperationException("No complete combined score rows; check both snapshots.");
-        PlotTimeSeries(_rules1Score, "Rules 1 normalized", "Combined score", WLColor.Orange, PlotStyle.Line);
-        PlotTimeSeries(_rules2Score, "Rules 2 normalized", "Combined score", WLColor.Blue, PlotStyle.Line);
-        PlotTimeSeries(_combinedScore, "Rules 1 + Rules 2", "Combined score", WLColor.Purple, PlotStyle.Line);
-        DrawHorzLine(EntryScore, WLColor.Green, 1, LineStyle.Dashed, "Combined score", false);
-        DrawHorzLine(ExitScore, WLColor.Red, 1, LineStyle.Dashed, "Combined score", false);
-        PlotTimeSeries(_target, "Target after next Open (0/1)", "Combined position", WLColor.Blue, PlotStyle.Line);
-        PlotTimeSeries(_actual, "Actual position (0/1)", "Combined position", WLColor.Orange, PlotStyle.Line);
-        SetPaneMinMax("Combined position", 0, 1.1);
-        WriteToDebugLog(
-            $"Combined normalized model: {matched} common rows, {available} scored. " +
-            $"All 75 Rules 1 weights and seven Rules 2 weights expose ±5% ranges. Rules 2 fixed: " +
-            $"H01={rules2Weights.EarlyTurn:F6}, H05={rules2Weights.UnconfirmedStress:F6}, " +
-            $"F01={rules2Weights.BreadthVelocity:F6}, F02={rules2Weights.EmaFanTrend:F6}. " +
-            $"Both blocks are divided by their own sum of absolute weights, then averaged 1:1. Entry={EntryScore:F2}, Exit={ExitScore:F2}; next-Open execution.");
-    }
-    public override void Execute(BarHistory bars, int idx)
-    {
-        if (!_loggedExecutionStart)
-        {
-            WriteToDebugLog($"Combined model execution begins {bars.DateTimes[idx]:yyyy-MM-dd}; last loaded bar {bars.DateTimes[bars.Count-1]:yyyy-MM-dd}.");
-            _loggedExecutionStart = true;
-        }
-        var positions = OpenPositions.Where(p => !p.NSF).ToArray();
-        if (OpenQuantity < 0 || OpenQuantity > 1 || positions.Any(p => Math.Abs(p.Quantity - 1) > 1e-9))
-            throw new InvalidOperationException("Diagnostic requires a fresh run with positions of exactly 1 share.");
-        bool holding = positions.Length > 0;
-        _actual[idx] = OpenQuantity;
-        _target[idx] = holding ? 1 : 0;
-        if (idx == bars.Count - 1) return; // No invented next-open fill after the data ends.
-        double score = _combinedScore[idx];
-        var action = Rules2Trading.Decide(score, holding, EntryScore, ExitScore);
-        if (action == Rules2Action.Buy)
-        {
-            var order = PlaceTrade(bars, TransactionType.Buy, OrderType.Market, 0, "R1+R2 BUY1");
-            order.Quantity = 1;
-            _target[idx] = 1;
-            WriteToDebugLog($"{bars.DateTimes[idx]:yyyy-MM-dd} BUY1 next Open; score={score:F2}; position={OpenQuantity}");
-        }
-        else if (action == Rules2Action.Sell)
-        {
-            foreach (var position in positions)
-                ClosePosition(position, OrderType.Market, 0, "R1+R2 SELL1");
-            _target[idx] = 0;
-            WriteToDebugLog($"{bars.DateTimes[idx]:yyyy-MM-dd} SELL1 next Open; score={score:F2}; close real position");
-        }
-    }
-}
-#endif

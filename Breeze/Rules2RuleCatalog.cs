@@ -1,7 +1,7 @@
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
-using BreezeRules2.Research;
+using BreezeRules2;
 
 namespace BreezeVL;
 
@@ -130,19 +130,18 @@ internal static class Rules2RuleCatalog
             I(P("F01"), "minimum_agreement_count"), D(P("F01"), "maximum_velocity_spread"), D(P("F01"), "minimum_mean_absolute_speed"));
         var f02 = new EmaFanTrendSettings(I(P("F02"), "slope_lookback_sessions"), D(P("F02"), "strength_scale"),
             D(P("F02"), "slope_multiplier"), I(P("F02"), "minimum_agreement_count"), D(P("F02"), "minimum_strength"));
-        if (I(P("F03"), "peak_lookback_sessions") != RecoveryAsymmetrySettings.PeakLookbackSessions)
-            throw new InvalidDataException($"{FileName}: F03 peak lookback must match the compiled 63-session search algorithm.");
         var f03 = new RecoveryAsymmetrySettings(D(P("F03"), "minimum_drawdown_fraction"), D(P("F03"), "minimum_recovery_fraction"),
-            I(P("F03"), "minimum_fall_age"), I(P("F03"), "maximum_recovery_age"), D(P("F03"), "asymmetry_scale"));
+            I(P("F03"), "minimum_fall_age"), I(P("F03"), "maximum_recovery_age"), D(P("F03"), "asymmetry_scale"),
+            I(P("F03"), "peak_lookback_sessions"));
         var f04 = new VolumeConfirmationSettings(I(P("F04"), "median_lookback_sessions"), D(P("F04"), "volume_ratio_cap"),
             D(P("F04"), "minimum_price_move_atr"), D(P("F04"), "feature_scale"), D(P("F04"), "minimum_volume_ratio"));
         feature.Validate(); h03.Validate(); h06.Validate(); h05.Validate(); f01.Validate(); f02.Validate(); f03.Validate(); f04.Validate();
 
         double W(string id) => rules.Single(r => r.Id == id).StandardWeight;
-        var scoreWeights = new ScoreWeights(Failure: W("H02"), Resilience: W("H04"), EmaContext: W("EMA"),
+        var scoreWeights = new ScoreWeights(EarlyTurn: W("H01"), Failure: W("H02"), Resilience: W("H04"), EmaContext: W("EMA"),
             PullbackResume: W("H03"), LowBreadthNewLow: W("H06"), UnconfirmedStress: W("H05"),
             BreadthVelocity: W("F01"), EmaFanTrend: W("F02"), RecoveryAsymmetry: W("F03"),
-            VolumeConfirmation: W("F04"), EarlyTurn: W("H01"));
+            VolumeConfirmation: W("F04"));
 
         JsonElement scoring = root.GetProperty("scoring");
         if (RequiredString(scoring, "normalization") != "reachable_raw_range_to_0_100" ||

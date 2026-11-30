@@ -5,7 +5,7 @@
     <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <DefineConstants>$(DefineConstants);EVENT_MODEL_TEST;RULES2_ENGINE_ONLY</DefineConstants>
+    <DefineConstants>$(DefineConstants);EVENT_MODEL_TEST</DefineConstants>
     <WealthLabInstallDir>C:\Program Files\Quantacula, LLC\WealthLab 8</WealthLabInstallDir>
   </PropertyGroup>
   <ItemGroup>
@@ -14,7 +14,7 @@
     <Compile Include="../../Breeze/AtrpChart.cs" Link="AtrpChart.cs" />
     <Compile Include="../../Breeze/ChartCursorStyle.cs" Link="ChartCursorStyle.cs" />
     <Compile Include="../../Breeze/MarketSetupData.cs" Link="MarketSetupData.cs" />
-    <Compile Include="../../Rules2ResearchStrategy.cs" Link="Rules2Engine.cs" />
+    <Compile Include="../../Breeze/Rules2Engine.cs" Link="Rules2Engine.cs" />
     <Compile Include="../../Breeze/Rules2HoldConfidence.cs" Link="Rules2HoldConfidence.cs" />
     <Compile Include="../../Breeze/Rules2MarketCatalog.cs" Link="Rules2MarketCatalog.cs" />
     <Compile Include="../../Breeze/Rules2RuleCatalog.cs" Link="Rules2RuleCatalog.cs" />

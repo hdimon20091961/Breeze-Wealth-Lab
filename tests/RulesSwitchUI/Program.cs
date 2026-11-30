@@ -9,7 +9,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using BreezeVL;
-using BreezeRules2.Research;
+using BreezeRules2;
 
 internal static class Program
 {
@@ -84,7 +84,7 @@ internal static class Program
         Set(surface,"_tradingEnsembleCalculationStarted",true);
         Set(surface,"_initialCalculationStarted",true);
         string data=Path.Combine(root,"research/artifacts/event_hypotheses_xhigh_v1/baseline/data/Breeze");
-        var inputs=ResearchData.Load(data,Path.Combine(root,"research/rules2_vix_term_structure/vix_term_structure_rules2.csv")).Inputs;
+        var inputs=Rules2InputData.Load(data,Path.Combine(root,"research/rules2_vix_term_structure/vix_term_structure_rules2.csv")).Inputs;
         var prices=new PriceSeries("SPY",inputs.Select(p=>new PricePoint(p.Date,p.Open,p.High,p.Low,p.Close,p.Volume)).ToList());
         BreadthSeries Breadth(string name,int period,Func<InputRow,double> selector)=>new(name,period,
             inputs.Select(p=>new BreadthPoint(p.Date,selector(p),selector(p),selector(p),selector(p),500)).ToList(),true);

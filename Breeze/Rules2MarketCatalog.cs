@@ -1,5 +1,5 @@
 using System.Globalization;
-using BreezeRules2.Research;
+using BreezeRules2;
 
 namespace BreezeVL;
 

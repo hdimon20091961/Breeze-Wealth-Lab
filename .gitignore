@@ -23,6 +23,12 @@ research/reference/
 preservation/snapshots/
 tests/FuturesCompileCheckTemp/
 tests/outputs/
+/research/
+/Rules1ResearchStrategy.cs
+/Rules1_RPA_ResearchStrategy.cs
+/Rules2ResearchStrategy.cs
+/docs/research/
+/docs/research-strategies.md
 E.ZIP
 deployment-result.txt
 deployment-breeze-dll-result.txt

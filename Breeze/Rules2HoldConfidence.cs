@@ -1,10 +1,10 @@
 using System.Globalization;
 using System.IO;
-using BreezeRules2.Research;
+using BreezeRules2;
 
 namespace BreezeVL;
 
-/// <summary>The unchanged research engine with a dated UI/position adapter.</summary>
+/// <summary>JSON-configured Rules2 engine with a dated UI/position adapter.</summary>
 internal static class Rules2HoldConfidenceCalculator
 {
     internal const string DataDirectory = @"D:\fear_greed_close\Breeze";
@@ -37,7 +37,7 @@ internal static class Rules2HoldConfidenceCalculator
             {
                 if (_profiles is null || signature != _signature)
                 {
-                    var inputs = ResearchData.Load(DataDirectory, CurvePath).Inputs;
+                    var inputs = Rules2InputData.Load(DataDirectory, CurvePath).Inputs;
                     DateTime lastVix = inputs.LastOrDefault(r => double.IsFinite(r.FrontSpreadPct) && double.IsFinite(r.M1Days)).Date;
                     _warning = lastVix < inputs[^1].Date
                         ? $"Rules2: данные ближайших фьючерсов VIX заканчиваются {lastVix:yyyy-MM-dd}; цена — {inputs[^1].Date:yyyy-MM-dd}. На новых датах прежняя позиция сохраняется."
