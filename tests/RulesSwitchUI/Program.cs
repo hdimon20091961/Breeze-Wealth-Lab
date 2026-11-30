@@ -139,13 +139,24 @@ internal static class Program
                     : Enumerable.Range(0,10).Select(n=>50+20*Math.Sin(i*.06+n*.15+package*.2)).ToArray();
                 return new TradingEnsemblePoint(p.Date,ensemble,deciles);
             }).ToArray(),[], ModelCount: package switch { 1 => 600, 2 => 319, _ => 900 },
-                ArchitectureCounts: new Dictionary<int,int> { [3] = package switch { 1 => 600, 2 => 319, _ => 900 } },
+                ArchitectureCounts: package switch
+                {
+                    2 => new Dictionary<int,int> { [1] = 150, [3] = 169 },
+                    _ => new Dictionary<int,int> { [3] = package == 1 ? 600 : 900 }
+                },
                 ValidFromDate: inputs[0].Date,
                 Last125BenchmarkPercent: 100+package,
                 BenchmarkPercentByLookback: new Dictionary<int,double>
                 {
                     [140]=90+package,
                     [150]=100+package
+                },
+                ModelComposition: package switch
+                {
+                    1 => [new TradingModelComposition(3,4,300),new TradingModelComposition(3,3,300)],
+                    2 => [new TradingModelComposition(1,4,100),new TradingModelComposition(1,3,50),
+                          new TradingModelComposition(3,4,100),new TradingModelComposition(3,3,69)],
+                    _ => [new TradingModelComposition(3,4,500),new TradingModelComposition(3,3,400)]
                 });
         }
         Set(surface,"_tradingEnsembles",testSeries);
@@ -320,18 +331,27 @@ internal static class Program
               brush.Color==Color.FromRgb(32,116,75)),
             "Trading cursor ZZ values must reuse the corresponding Ensemble % package color");
         string ensembleDescription=Field<string>(surface,"_tradingAnalysisReportText");
-        Check(ensembleDescription.Contains("Elman — 600") &&
-              ensembleDescription.Contains("Elman — 319") &&
-              ensembleDescription.Contains("Elman — 900") &&
-              ensembleDescription.Contains("Состав: Elman — 600") &&
+        Check(ensembleDescription.Contains("Состав: всего 600 моделей") &&
+              ensembleDescription.Contains("Elman — 600: 4 индикатора — 300; 3 индикатора — 300") &&
+              ensembleDescription.Contains("Состав: всего 319 моделей") &&
+              ensembleDescription.Contains("Classic MLP — 150: 4 индикатора — 100; 3 индикатора — 50") &&
+              ensembleDescription.Contains("Elman — 169: 4 индикатора — 100; 3 индикатора — 69") &&
+              ensembleDescription.Contains("Состав: всего 900 моделей") &&
+              ensembleDescription.Contains("Elman — 900: 4 индикатора — 500; 3 индикатора — 400") &&
+              ensembleDescription.StartsWith("TorchSharp for GPT / GPU · видеокарта\r\n",StringComparison.Ordinal) &&
+              !ensembleDescription.StartsWith("TorchSharp for GPT / GPU · видеокарта ·",StringComparison.Ordinal) &&
               ensembleDescription.Contains("Последнее значение:") &&
               ensembleDescription.Contains('%') &&
               !ensembleDescription.Contains("Фактический состав:") &&
               ensembleDescription.Contains("SuperSmoother(8)") &&
               ensembleDescription.Contains("Режим: независимые децели") &&
-              ensembleDescription.Contains("Ансамбль\tПрофит, весь период\tStr%, 150 баров") &&
-              ensembleDescription.Contains("Период: 2018-07-15"),
+              ensembleDescription.Contains("Ансамбль\tПрофит*\tПрофит с люстрой*\tStr%, 150 баров") &&
+              ensembleDescription.Contains("* Период: 2018-07-15"),
             "Trading Ensemble report is incomplete: " + ensembleDescription);
+        var tradingAnalysisTitleBlock=Field<TextBlock>(surface,"TradingAnalysisTitle");
+        Check(tradingAnalysisTitleBlock.TextWrapping==TextWrapping.Wrap &&
+              tradingAnalysisTitleBlock.TextTrimming==TextTrimming.None,
+            "Active-ensemble title must wrap instead of being truncated with an ellipsis");
         var analysisCards=Field<StackPanel>(surface,"TradingAnalysisCards");
         var packageRuns=analysisCards.Children.OfType<Border>()
             .Select(border=>border.Child).OfType<StackPanel>()
@@ -564,12 +584,25 @@ internal static class Program
         Check(stopDetails.TryGetValue(projectedDate,out var projectedGroups) &&
               projectedGroups.Count>0 && projectedGroups.All(group=>group.Stops.Count>0),
             "Projected stop must retain its package and lot-level breakdown for the hover hint");
-        var projectedStopHit=canvas.Children.OfType<System.Windows.Shapes.Ellipse>()
+        var projectedStopHit=canvas.Children.OfType<System.Windows.Shapes.Path>()
             .SingleOrDefault(marker=>System.Windows.Automation.AutomationProperties.GetName(marker)==
-                "Состав будущего объединённого стопа");
+                "Состав действующих стопов");
+        var projectedHitGeometry=projectedStopHit?.Data as GeometryGroup;
         Check(projectedStopHit is not null && projectedStopHit.IsHitTestVisible &&
-              projectedStopHit.Width>=18 && projectedStopHit.Height>=18,
-            "Projected stop must have a usable transparent hover target");
+              projectedStopHit.Fill==Brushes.Transparent && projectedHitGeometry is not null &&
+              projectedHitGeometry.Children.OfType<EllipseGeometry>().Any() &&
+              projectedHitGeometry.Children.OfType<EllipseGeometry>()
+                  .All(hit=>Math.Abs(hit.RadiusX-12.0)<1e-9 && Math.Abs(hit.RadiusY-12.0)<1e-9),
+            "Every chandelier stop must have a shared transparent 12-pixel hover target");
+        var executionHitPath=canvas.Children.OfType<System.Windows.Shapes.Path>()
+            .SingleOrDefault(marker=>System.Windows.Automation.AutomationProperties.GetName(marker)==
+                "Состав исполненных стопов");
+        var executionHitGeometry=executionHitPath?.Data as GeometryGroup;
+        Check(executionHitGeometry is not null &&
+              executionHitGeometry.Children.OfType<EllipseGeometry>().Any() &&
+              executionHitGeometry.Children.OfType<EllipseGeometry>()
+                  .All(hit=>Math.Abs(hit.RadiusX-12.0)<1e-9 && Math.Abs(hit.RadiusY-12.0)<1e-9),
+            "Every executed chandelier cross must have a shared transparent 12-pixel hover target");
         var activeMode=Field<ComboBox>(surface,"TradingActiveMode");
         Check(activeMode.SelectedIndex==1 &&
               ((ComboBoxItem)activeMode.Items[0]).Content?.ToString()=="Ансамбли 0–10" &&
@@ -613,11 +646,34 @@ internal static class Program
         int shiftedBar=Enumerable.Range(1,inputs.Count-1)
             .First(index=>RequestedDeciles(index-1)!=RequestedDeciles(index));
         TradingActivePosition shiftedTarget=targetPositions[inputs[shiftedBar].Date];
-        Check(Math.Abs(shiftedTarget.Value-RequestedDeciles(shiftedBar-1))<1e-9 &&
-              Math.Abs(shiftedTarget.Value-RequestedDeciles(shiftedBar))>1e-9,
-            "Open target must be dated on the next SPY trading bar, not on the signal-formation bar");
+        Check(Math.Abs(shiftedTarget.Value-RequestedDeciles(shiftedBar))<1e-9 &&
+              Math.Abs(shiftedTarget.Value-RequestedDeciles(shiftedBar-1))>1e-9,
+            "Orange signal must be dated on its formation bar, not shifted to the next SPY bar");
+        Check(!targetPositions.Keys.Any(signalDate=>signalDate.Date>lastTradingDate.Date),
+            "Orange signal line must not create a future tail after the latest real bar");
         var actualPositions=Field<IReadOnlyDictionary<DateTime,TradingActivePosition>>(
             surface,"_tradingActualActivePositions");
+        var heldPositions=Field<IReadOnlyDictionary<DateTime,TradingActivePosition>>(
+            surface,"_tradingHeldActivePositions");
+        DateTime[] orderedTradingDates=targetPositions.Keys.OrderBy(date=>date).ToArray();
+        var executionDates=displayExecutions.Keys.Select(date=>date.Date).ToHashSet();
+        foreach(DateTime loopDate in orderedTradingDates)
+        {
+            int dateIndex=Array.IndexOf(orderedTradingDates,loopDate);
+            bool stopWindow=executionDates.Contains(loopDate.Date) ||
+                (dateIndex>0 && executionDates.Contains(orderedTradingDates[dateIndex-1].Date));
+            if (!stopWindow && actualPositions.TryGetValue(loopDate,out TradingActivePosition displayed))
+                Check(Math.Abs(displayed.Value-targetPositions[loopDate].Value)<1e-9,
+                    $"Blue chandelier line must not lead or lag the orange signal outside a Stop window: {loopDate:yyyy-MM-dd}");
+        }
+        DateTime? frozenDate=orderedTradingDates.Cast<DateTime?>().FirstOrDefault(date=>
+            date.HasValue && executionDates.Contains(date.Value.Date) &&
+            targetPositions.TryGetValue(date.Value,out TradingActivePosition target) &&
+            heldPositions.TryGetValue(date.Value,out TradingActivePosition held) &&
+            target.Value>held.Value);
+        if (frozenDate.HasValue)
+            Check(Math.Abs(actualPositions[frozenDate.Value].Value-heldPositions[frozenDate.Value].Value)<1e-9,
+                "Blue chandelier line must show the held quantity on a Stop date");
         TradingActivePosition lastActual=actualPositions[lastTradingDate];
         Check(canvas.Children.OfType<TextBlock>().Any(t=>t.Text==
                   $"С люстрой: {lastActual.Value:0} ({lastActual.Percentage:0.0}%)" &&
@@ -627,9 +683,13 @@ internal static class Program
                   t.Foreground?.ToString()==Brushes.DarkOrange.ToString()),
             "Decile summary must show actual and no-chandelier positions in matching colors");
         string analysisTitle=Field<TextBlock>(surface,"TradingAnalysisTitle").Text;
-        Check(analysisTitle.Contains($"Активные ансамбли: Last {lastActual.Percentage:0.0}%") &&
-              !analysisTitle.Contains("Price ") && analysisTitle.Contains("Stop "),
-            "Analysis title must show actual holdings and chandelier stop");
+        Check(analysisTitle.Contains("Состояние активных ансамблей") &&
+              analysisTitle.Contains("Действующие Stop ·") &&
+              analysisTitle.Contains("Верхняя точка:") &&
+              analysisTitle.Contains(" × ") &&
+              !analysisTitle.Contains("Выставить Stop:") &&
+              !analysisTitle.Contains("Last "),
+            "Analysis title must show the complete current stop plan instead of the obsolete Last summary");
         var openTargetHint=canvas.Children.OfType<System.Windows.Shapes.Polyline>()
             .FirstOrDefault(line=>System.Windows.Automation.AutomationProperties.GetName(line)==
                 "Без люстры — оранжевая линия — подсказка линии");
@@ -643,17 +703,101 @@ internal static class Program
               hintTimer.Interval==TimeSpan.FromMilliseconds(400) &&
               hintPopup.StaysOpen && hintPopup.PopupAnimation==PopupAnimation.None &&
               openTargetText.Contains("без защитной люстры") &&
-              heldText.Contains("с учётом защитной люстры"),
+              openTargetText.Contains("после закрытия самого бара D") &&
+              openTargetText.Contains("следующем торговом открытии") &&
+              heldText.Contains("В обычных местах совпадает") &&
+              heldText.Contains("никуда относительно неё не сдвигается") &&
+              heldText.Contains("торговую сессию D+1"),
             "Both active lines must expose unambiguous chandelier semantics after a 400 ms hover");
         Call(ensembles,"BeginChandelierStopHint",projectedStopHit,projectedDate,
             displayStops[projectedDate][0],new Point(100,100));
         var hintText=Field<TextBlock>(ensembles,"_activeLineHintText");
         string stopHintText=string.Concat(hintText.Inlines
             .OfType<System.Windows.Documents.Run>().Select(run=>run.Text));
-        Check(stopHintText.Contains($"Стоп на {projectedDate:yyyy-MM-dd}") &&
-              stopHintText.Contains("Объединённый стоп:") && stopHintText.Contains("ZZ"),
-            "Projected stop hint must show its date, combined level and package breakdown");
+        Check(stopHintText.Contains($"Действующие Stop · {projectedDate:yyyy-MM-dd}") &&
+              stopHintText.Contains("Верхняя точка:") && stopHintText.Contains("ZZ"),
+            "Stop hint must show its date, highest level and package breakdown");
         Call(ensembles,"CloseActiveLineHint",projectedStopHit);
+        DateTime planSignalDate=new(2026,11,27);
+        DateTime planExecutionDate=new(2026,11,30);
+        ensembles.SetActualActivePositions(new Dictionary<DateTime,TradingActivePosition>
+        {
+            [new DateTime(2026,11,25)]=new(5,50),
+            [planSignalDate]=new(5,50)
+        });
+        ensembles.SetHeldActivePositions(new Dictionary<DateTime,TradingActivePosition>
+        {
+            [new DateTime(2026,11,25)]=new(5,50),
+            [planSignalDate]=new(5,50)
+        });
+        ensembles.SetScheduledActivePositions(new Dictionary<DateTime,TradingActivePosition>
+        {
+            [new DateTime(2026,11,25)]=new(5,50),
+            [planSignalDate]=new(7,70)
+        });
+        ensembles.SetTargetActivePositions(new Dictionary<DateTime,TradingActivePosition>
+        {
+            [new DateTime(2026,11,25)]=new(6,60),
+            [planSignalDate]=new(7,70)
+        });
+        ensembles.SetChandelierStopDetails(
+            new Dictionary<DateTime,IReadOnlyList<TradingChandelierStopGroup>>
+            {
+                [new DateTime(2026,11,25)]=new[]{new TradingChandelierStopGroup("GPU-ZZ3",
+                    new[]{100.0,100.0,95.0,95.0,95.0,95.0})},
+                [planExecutionDate]=new[]{new TradingChandelierStopGroup("GPU-ZZ3",
+                    Enumerable.Repeat(101.0,5).ToArray())}
+            });
+        var planHintOwner=new System.Windows.Shapes.Path();
+        Call(ensembles,"BeginChandelierStopHint",planHintOwner,planExecutionDate,
+            101.0,new Point(100,100));
+        stopHintText=string.Concat(hintText.Inlines
+            .OfType<System.Windows.Documents.Run>().Select(run=>run.Text));
+        Check(stopHintText.Contains("GPU ZZ3: 101.00 × 5") &&
+              stopHintText.Contains("Перенесено с прошлой сессии: 5 лотов") &&
+              !stopHintText.Contains("Выставить Stop:") &&
+              stopHintText.Contains("Купить на открытии: +2 лота") &&
+              stopHintText.Contains("Цель после открытия: 7 лотов") &&
+              stopHintText.Contains("Для новых лотов Stop будет рассчитан после закрытия бара"),
+            $"Projected stop hint must explain the complete next-session action plan: {stopHintText}");
+        Call(ensembles,"CloseActiveLineHint",planHintOwner);
+        DateTime executionHintDate=new(2026,11,25);
+        ensembles.SetChandelierExecutionDetails(
+            new Dictionary<DateTime,IReadOnlyList<TradingChandelierExecutionGroup>>
+            {
+                [executionHintDate]=new[]{new TradingChandelierExecutionGroup("GPU-ZZ3",
+                    new[]{new TradingChandelierExecution(100.0,100.0),
+                          new TradingChandelierExecution(100.0,100.0)})}
+            });
+        var executionHintOwner=new System.Windows.Shapes.Path();
+        Call(ensembles,"BeginChandelierExecutionHint",executionHintOwner,executionHintDate,
+            100.0,new Point(100,100));
+        string executionHintText=string.Concat(hintText.Inlines
+            .OfType<System.Windows.Documents.Run>().Select(run=>run.Text));
+        Check(executionHintText.Contains("Исполнено: 2 из 6") &&
+              executionHintText.Contains("Исполнено: 100.00 × 2") &&
+              executionHintText.Contains("Не исполнено: 95.00 × 4") &&
+              executionHintText.Contains("Позиция перед Stop: 7 лотов") &&
+              executionHintText.Contains("Позиция после Stop: 5 лотов") &&
+              executionHintText.Contains("Новый сигнал без люстры: 6 лотов") &&
+              executionHintText.Contains("Отложено к покупке: +1 лот") &&
+              !executionHintText.Contains("(гэп)"),
+            $"Execution hint must list normal fills once and lower unexecuted stops: {executionHintText}");
+        ensembles.SetChandelierExecutionDetails(
+            new Dictionary<DateTime,IReadOnlyList<TradingChandelierExecutionGroup>>
+            {
+                [executionHintDate]=new[]{new TradingChandelierExecutionGroup("GPU-ZZ3",
+                    new[]{new TradingChandelierExecution(100.0,90.0),
+                          new TradingChandelierExecution(100.0,90.0)})}
+            });
+        Call(ensembles,"BeginChandelierExecutionHint",executionHintOwner,executionHintDate,
+            90.0,new Point(100,100));
+        executionHintText=string.Concat(hintText.Inlines
+            .OfType<System.Windows.Documents.Run>().Select(run=>run.Text));
+        Check(executionHintText.Contains("Stop 100.00 → исполнено 90.00") &&
+              executionHintText.Contains("(гэп)"),
+            "Execution hint must show a separate execution price only for a gap");
+        Call(ensembles,"CloseActiveLineHint",executionHintOwner);
         Set(ensembles,"_activeLineHintOwner",openTargetHint);
         hintPopup.IsOpen=true;
         Call(ensembles,"CloseActiveLineHint",openTargetHint);
@@ -706,8 +850,8 @@ internal static class Program
                   t.Foreground?.ToString()==Brushes.DarkOrange.ToString()),
             "Ensemble mode must show both mean 0..10 positions");
         Check(Field<TextBlock>(surface,"TradingAnalysisTitle").Text.Contains(
-                  $"Активные ансамбли: Last {lastActual.Percentage:0.0}%"),
-            "Proportional mode must update the analysis title percentage");
+                  "Состояние активных ансамблей"),
+            "Proportional mode must retain the current stop-plan heading");
         activeMode.SelectedIndex=2;
         Call(ensembles,"RenderSeries");
         targetPositions=Field<IReadOnlyDictionary<DateTime,TradingActivePosition>>(
@@ -734,8 +878,8 @@ internal static class Program
         Check(quantumModeText.TextWrapping==TextWrapping.Wrap,
             "Trading mode description must reflow instead of clipping when the analysis panel is resized");
         Check(Field<TextBlock>(surface,"TradingAnalysisTitle").Text.Contains(
-                  $"Активные ансамбли: Last {lastActual.Percentage:0.0}%"),
-            "Quantum mode must update the analysis title percentage");
+                  "Состояние активных ансамблей"),
+            "Quantum mode must retain the current stop-plan heading");
         activeMode.SelectedIndex=1;
         ensembles.SetCollapsedPanes(new bool[4]);
         Frame("ensemble_expanded",1500,920,ensembles);
@@ -845,6 +989,11 @@ internal static class Program
         Check(result.ExecutedStopsByDate[first.AddDays(2)].Count==10 &&
               result.ExecutedStopsByDate[first.AddDays(2)].All(value=>Math.Abs(value-100.0)<1e-9),
             "A gap below the chandelier must record the opening price as the actual fill");
+        Check(result.ExecutionDetailsByDate[first.AddDays(2)].Count==10 &&
+              result.ExecutionDetailsByDate[first.AddDays(2)].All(item=>
+                  Math.Abs(item.StopLevel-expectedStop)<1e-9 &&
+                  Math.Abs(item.ExecutionPrice-100.0)<1e-9),
+            "Execution details must retain both the armed stop and the gap fill price");
         Check(!result.StopsByDate.ContainsKey(first.AddDays(1)) &&
               !result.StopsByDate.ContainsKey(first.AddDays(3)) &&
               !result.StopsByDate.ContainsKey(first.AddDays(4)) &&
@@ -856,11 +1005,22 @@ internal static class Program
               result.HeldQuantityByDate[first.AddDays(3)]==0 &&
               result.HeldQuantityByDate[first.AddDays(4)]==10,
             "Actual held quantities must reflect the stop exit and the skipped re-entry bar");
+        Check(result.ProtectedTargetBySignalDate[first]==10 &&
+              result.ProtectedTargetBySignalDate[first.AddDays(1)]==10 &&
+              result.ProtectedTargetBySignalDate[first.AddDays(2)]==0 &&
+              result.ProtectedTargetBySignalDate[first.AddDays(3)]==10 &&
+              result.ProtectedTargetBySignalDate[first.AddDays(4)]==10,
+            "Protected signal targets must match raw signals except on the stop date that blocks the next opening");
         double expectedNextStop=105*(1.0-TradingChandelierSimulation.StopPercent/100.0);
         Check(result.NextBarStops.Count==10 &&
               result.NextBarStops.All(value=>Math.Abs(value-expectedNextStop)<1e-9),
             "The latest close must expose the already known chandelier level for the next trading session");
         Check(double.IsFinite(result.ProfitPercent),"Chandelier simulation Profit must be finite");
+        double rawProfit=BreezeWindow.CalculateModeProfitWithoutChandelierPercent(
+            prices,series,0,5,TradingActiveMode.QuantumEnsembles);
+        Check(Math.Abs(rawProfit-(40.0/3000.0*100.0))<1e-9 &&
+              Math.Abs(rawProfit-result.ProfitPercent)>1e-9,
+            "Efficiency Profit must use next-open position changes without chandelier exits");
 
         var partialPoints=new[]
         {
@@ -875,6 +1035,25 @@ internal static class Program
         Check(partial.HeldQuantityByDate[prices[1].Date]==5 &&
               partial.HeldQuantityByDate[prices[2].Date]==5,
             "Actual held quantities must retain the five newer lots after a partial stop exit");
+        Check(partial.ProtectedTargetBySignalDate[prices[0].Date]==5 &&
+              partial.ProtectedTargetBySignalDate[prices[1].Date]==10 &&
+              partial.ProtectedTargetBySignalDate[prices[2].Date]==5,
+            "Protected targets must stay on signal dates and reflect the partial stop re-entry lock");
+
+        var noStopPrices=Enumerable.Range(0,5).Select(index=>
+            new PricePoint(first.AddDays(index),100+index,101+index,100+index,101+index,1)).ToArray();
+        var noStopPoints=noStopPrices.Select((price,index)=>new TradingEnsemblePoint(price.Date,
+            35+index*10,Enumerable.Range(0,10).Select(decile=>decile<index+2?60.0:40.0).ToArray())).ToArray();
+        var noStopSeries=new TradingEnsembleSeries("all-modes",noStopPoints,
+            Array.Empty<TradingForecastPoint>(),600);
+        foreach(TradingActiveMode mode in Enum.GetValues<TradingActiveMode>())
+        {
+            TradingChandelierResult noStop=TradingChandelierSimulation.Run(noStopPrices,noStopSeries,0,4,mode,3000);
+            Check(noStopPoints.All(point=>
+                    noStop.ProtectedTargetBySignalDate[point.Date]==
+                    BreezeWindow.TradingDesiredQuantity(point,mode,noStopSeries.ModelCount)),
+                $"Protected targets must equal raw same-date signals without stop/re-entry events in {mode}");
+        }
         Console.WriteLine("Chandelier simulation: 3.75% rising stop, gap execution and one-bar re-entry delay passed.");
     }
 

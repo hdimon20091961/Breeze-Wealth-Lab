@@ -2,7 +2,6 @@ using M = BreezeHoldPosition.Strategies.BreezeEventModelNew;
 
 namespace BreezeVL;
 
-internal sealed record EmaStateParameters(double AtrpMaxPercent, double[] Breadths, int ConfirmationBars);
 internal sealed record EmaStateDefinition(int Number, string Id, string Formula, int Direction);
 internal sealed record EmaStatePoint(Dictionary<string, double> Values, Dictionary<string, double> Details);
 

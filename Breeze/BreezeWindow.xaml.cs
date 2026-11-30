@@ -30,7 +30,11 @@ public partial class BreezeWindow : ChildWindow
         IReadOnlyDictionary<MarketZone, ForwardOutcomeStats> PhaseOutcomes,
         IReadOnlyDictionary<EmaResearchRegime, ForwardOutcomeStats> EmaOutcomes);
 
-    private sealed record TradingEfficiencyRow(string Key, double FullPeriod, double RecentPerformance);
+    private sealed record TradingEfficiencyRow(
+        string Key,
+        double Profit,
+        double ChandelierProfit,
+        double RecentPerformance);
 
     private sealed record TradingEfficiencyReport(
         IReadOnlyList<TradingEfficiencyRow> Rows,
@@ -254,7 +258,13 @@ public partial class BreezeWindow : ChildWindow
         new Dictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>>();
     private IReadOnlyDictionary<DateTime, IReadOnlyList<double>> _tradingChandelierExecutions =
         new Dictionary<DateTime, IReadOnlyList<double>>();
+    private IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierExecutionGroup>> _tradingChandelierExecutionDetails =
+        new Dictionary<DateTime, IReadOnlyList<TradingChandelierExecutionGroup>>();
     private IReadOnlyDictionary<DateTime, TradingActivePosition> _tradingActualActivePositions =
+        new Dictionary<DateTime, TradingActivePosition>();
+    private IReadOnlyDictionary<DateTime, TradingActivePosition> _tradingHeldActivePositions =
+        new Dictionary<DateTime, TradingActivePosition>();
+    private IReadOnlyDictionary<DateTime, TradingActivePosition> _tradingScheduledActivePositions =
         new Dictionary<DateTime, TradingActivePosition>();
     private IReadOnlyDictionary<DateTime, TradingActivePosition> _tradingTargetActivePositions =
         new Dictionary<DateTime, TradingActivePosition>();
@@ -2141,13 +2151,19 @@ public partial class BreezeWindow : ChildWindow
         _tradingChandelierStops = new Dictionary<DateTime, IReadOnlyList<double>>();
         _tradingChandelierStopDetails = new Dictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>>();
         _tradingChandelierExecutions = new Dictionary<DateTime, IReadOnlyList<double>>();
+        _tradingChandelierExecutionDetails = new Dictionary<DateTime, IReadOnlyList<TradingChandelierExecutionGroup>>();
         _tradingActualActivePositions = new Dictionary<DateTime, TradingActivePosition>();
+        _tradingHeldActivePositions = new Dictionary<DateTime, TradingActivePosition>();
+        _tradingScheduledActivePositions = new Dictionary<DateTime, TradingActivePosition>();
         _tradingTargetActivePositions = new Dictionary<DateTime, TradingActivePosition>();
         TradingEnsembleChart?.SetData(_tradingEnsembles, _sp500PriceSeries, _technicalIndicators);
         TradingEnsembleChart?.SetChandelierStops(_tradingChandelierStops);
         TradingEnsembleChart?.SetChandelierStopDetails(_tradingChandelierStopDetails);
         TradingEnsembleChart?.SetChandelierExecutions(_tradingChandelierExecutions);
+        TradingEnsembleChart?.SetChandelierExecutionDetails(_tradingChandelierExecutionDetails);
         TradingEnsembleChart?.SetActualActivePositions(_tradingActualActivePositions);
+        TradingEnsembleChart?.SetHeldActivePositions(_tradingHeldActivePositions);
+        TradingEnsembleChart?.SetScheduledActivePositions(_tradingScheduledActivePositions);
         TradingEnsembleChart?.SetTargetActivePositions(_tradingTargetActivePositions);
     }
 
@@ -2501,11 +2517,17 @@ public partial class BreezeWindow : ChildWindow
         _tradingTargetActivePositions = CalculateTradingTargetActivePositions(selected, activeMode);
         _tradingChandelierStops = CalculateTradingChandelierStops(
             selected, activeMode, out _tradingChandelierExecutions,
-            out _tradingActualActivePositions, out _tradingChandelierStopDetails);
+            out _tradingActualActivePositions, out _tradingHeldActivePositions,
+            out _tradingScheduledActivePositions,
+            out _tradingChandelierStopDetails,
+            out _tradingChandelierExecutionDetails);
         TradingEnsembleChart.SetChandelierStops(_tradingChandelierStops);
         TradingEnsembleChart.SetChandelierStopDetails(_tradingChandelierStopDetails);
         TradingEnsembleChart.SetChandelierExecutions(_tradingChandelierExecutions);
+        TradingEnsembleChart.SetChandelierExecutionDetails(_tradingChandelierExecutionDetails);
         TradingEnsembleChart.SetActualActivePositions(_tradingActualActivePositions);
+        TradingEnsembleChart.SetHeldActivePositions(_tradingHeldActivePositions);
+        TradingEnsembleChart.SetScheduledActivePositions(_tradingScheduledActivePositions);
         TradingEnsembleChart.SetTargetActivePositions(_tradingTargetActivePositions);
         UpdateTradingAnalysis(selected);
         UpdateTradingAnalysisTitle(selected, activeMode);
@@ -2621,15 +2643,6 @@ public partial class BreezeWindow : ChildWindow
         if (available.Length == 0)
             return new Dictionary<DateTime, TradingActivePosition>();
 
-        DateTime[] priceDates = _sp500PriceSeries?.Points
-            .Select(point => point.Date.Date)
-            .Distinct()
-            .OrderBy(date => date)
-            .ToArray() ?? [];
-        var nextPriceDate = new Dictionary<DateTime, DateTime>();
-        for (int index = 0; index + 1 < priceDates.Length; index++)
-            nextPriceDate[priceDates[index]] = priceDates[index + 1];
-
         var positions = new Dictionary<DateTime, TradingActivePosition>();
         foreach (DateTime signalDate in available
                      .SelectMany(series => series.Points.Select(point => point.Date.Date))
@@ -2644,36 +2657,25 @@ public partial class BreezeWindow : ChildWindow
             (double Value, double Percentage)? metrics = TradingActiveMetrics(packages, mode);
             if (metrics.HasValue)
             {
-                DateTime executionDate = nextPriceDate.TryGetValue(signalDate, out DateTime nextDate)
-                    ? nextDate
-                    : NextTradingTargetDate(available, signalDate);
-                positions[executionDate] = new TradingActivePosition(
+                // Keep the orange diagnostic line on the bar whose close
+                // produced the signal.  Actual execution remains next-bar in
+                // TradingChandelierSimulation; only the chart date changes.
+                positions[signalDate] = new TradingActivePosition(
                     metrics.Value.Value, metrics.Value.Percentage);
             }
         }
         return positions;
     }
 
-    private static DateTime NextTradingTargetDate(
-        IReadOnlyList<TradingEnsembleSeries> available,
-        DateTime signalDate)
-    {
-        DateTime? forecastDate = available
-            .SelectMany(series => series.Forecasts)
-            .Where(point => point.IsNextBar && point.Date.Date > signalDate.Date)
-            .Select(point => (DateTime?)point.Date.Date)
-            .Min();
-        if (forecastDate.HasValue)
-            return forecastDate.Value;
-        DateTime next = signalDate.Date.AddDays(1);
-        while (next.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
-            next = next.AddDays(1);
-        return next;
-    }
-
     private void UpdateTradingAnalysisTitle(IReadOnlyList<string> selected, TradingActiveMode mode)
     {
         if (TradingAnalysisTitle is null) return;
+        TradingAnalysisTitle.Inlines.Clear();
+        TradingAnalysisTitle.Inlines.Add(new Run("Состояние активных ансамблей")
+        {
+            FontWeight = FontWeights.SemiBold,
+            FontSize = 13
+        });
         var available = selected
             .Where(_tradingEnsembles.ContainsKey)
             .Select(key => _tradingEnsembles[key])
@@ -2681,23 +2683,107 @@ public partial class BreezeWindow : ChildWindow
             .ToArray();
         if (available.Length == 0)
         {
-            TradingAnalysisTitle.Text = "Активные ансамбли: Last — · Stop —";
+            TradingAnalysisTitle.Inlines.Add(new LineBreak());
+            TradingAnalysisTitle.Inlines.Add(new Run("Действующие Stop: —"));
             return;
         }
         DateTime lastDate = available.Max(series => series.Points[^1].Date.Date);
-        var points = available
-            .Select(series => (Point: FindTradingPoint(series, lastDate), series.ModelCount))
-            .Where(item => item.Point is not null)
-            .Select(item => (item.Point!, item.ModelCount))
-            .ToList();
-        TradingActivePosition? held = _tradingActualActivePositions.TryGetValue(lastDate,
-            out TradingActivePosition actualPosition) ? actualPosition : null;
-        double? stop = TradingLatestStop(lastDate);
-        string stopText = stop.HasValue ? stop.Value.ToString("0.00", CultureInfo.InvariantCulture) : "—";
-        string heldText = held.HasValue
-            ? held.Value.Percentage.ToString("0.0", CultureInfo.InvariantCulture) + "%"
-            : "—";
-        TradingAnalysisTitle.Text = $"Активные ансамбли: Last {heldText} · Stop {stopText}";
+        DateTime? planDate = _tradingChandelierStopDetails.Keys
+            .Where(date => date.Date >= lastDate)
+            .OrderByDescending(date => date)
+            .Cast<DateTime?>()
+            .FirstOrDefault();
+        if (!planDate.HasValue ||
+            !_tradingChandelierStopDetails.TryGetValue(planDate.Value.Date,
+                out IReadOnlyList<TradingChandelierStopGroup>? groups))
+        {
+            TradingAnalysisTitle.Inlines.Add(new LineBreak());
+            TradingAnalysisTitle.Inlines.Add(new Run("Действующие Stop: —"));
+            return;
+        }
+
+        var levels = groups
+            .SelectMany(group => group.Stops
+                .Where(double.IsFinite)
+                .GroupBy(value => Math.Round(value, 2, MidpointRounding.AwayFromZero))
+                .Select(level => (group.PackageKey, Level: level.Key, Count: level.Count())))
+            .OrderByDescending(item => item.Level)
+            .ThenBy(item => TradingPackageOrder(item.PackageKey))
+            .ToArray();
+        TradingAnalysisTitle.Inlines.Add(new LineBreak());
+        TradingAnalysisTitle.Inlines.Add(new Run($"Действующие Stop · {planDate:yyyy-MM-dd}")
+        {
+            FontWeight = FontWeights.SemiBold
+        });
+        if (levels.Length > 0)
+        {
+            TradingAnalysisTitle.Inlines.Add(new LineBreak());
+            TradingAnalysisTitle.Inlines.Add(new Run($"Верхняя точка: {levels[0].Level:N2}"));
+            foreach ((string packageKey, double level, int count) in levels)
+            {
+                TradingAnalysisTitle.Inlines.Add(new LineBreak());
+                TradingAnalysisTitle.Inlines.Add(new Run(TradingEnsembleChart.StopPackageLabel(packageKey))
+                {
+                    Foreground = TradingEnsembleChart.PackageBrush(packageKey),
+                    FontWeight = FontWeights.SemiBold
+                });
+                TradingAnalysisTitle.Inlines.Add(new Run($": {level:N2} × {count}"));
+            }
+        }
+
+        DateTime? signalDate = _tradingHeldActivePositions.Keys
+            .Where(candidate => candidate.Date < planDate.Value.Date &&
+                                _tradingScheduledActivePositions.ContainsKey(candidate.Date))
+            .OrderByDescending(candidate => candidate)
+            .Cast<DateTime?>()
+            .FirstOrDefault();
+        if (!signalDate.HasValue ||
+            !_tradingHeldActivePositions.TryGetValue(signalDate.Value.Date,
+                out TradingActivePosition carried) ||
+            !_tradingScheduledActivePositions.TryGetValue(signalDate.Value.Date,
+                out TradingActivePosition scheduled))
+            return;
+
+        double buy = Math.Max(0.0, scheduled.Value - carried.Value);
+        TradingAnalysisTitle.Inlines.Add(new LineBreak());
+        TradingAnalysisTitle.Inlines.Add(new Run(
+            $"Перенесено с прошлой сессии: {FormatTradingLots(carried.Value)}"));
+        TradingAnalysisTitle.Inlines.Add(new LineBreak());
+        TradingAnalysisTitle.Inlines.Add(new Run(buy > 0.0000001
+            ? $"Купить на открытии: +{FormatTradingLots(buy)}"
+            : "Покупка на открытии: не требуется"));
+        TradingAnalysisTitle.Inlines.Add(new LineBreak());
+        TradingAnalysisTitle.Inlines.Add(new Run(
+            $"Цель после открытия: {FormatTradingLots(scheduled.Value)}"));
+        if (buy > 0.0000001)
+        {
+            TradingAnalysisTitle.Inlines.Add(new LineBreak());
+            TradingAnalysisTitle.Inlines.Add(new Run(
+                "Для новых лотов Stop будет рассчитан после закрытия бара"));
+        }
+    }
+
+    private static int TradingPackageOrder(string key) => key switch
+    {
+        "GPU-ZZ1" => 0,
+        "GPU-ZZ2" => 1,
+        "GPU-ZZ3" => 2,
+        "Torch-ZZ1" => 3,
+        "Torch-ZZ2" => 4,
+        "Torch-ZZ1-Jordan" => 5,
+        "Torch-ZZ2-Jordan" => 6,
+        "Encog-ZZ1" => 7,
+        "Encog-ZZ2" => 8,
+        _ => int.MaxValue
+    };
+
+    private static string FormatTradingLots(double value)
+    {
+        string number = Math.Abs(value - Math.Round(value)) < 0.0000001
+            ? Math.Round(value).ToString("0", CultureInfo.InvariantCulture)
+            : value.ToString("0.0", CultureInfo.InvariantCulture);
+        int rounded = (int)Math.Round(Math.Abs(value), MidpointRounding.AwayFromZero);
+        return $"{number} {RussianCountWord(rounded, "лот", "лота", "лотов")}";
     }
 
     private double? TradingStopAt(DateTime date)
@@ -2725,19 +2811,28 @@ public partial class BreezeWindow : ChildWindow
         IReadOnlyList<string> selected, TradingActiveMode activeMode,
         out IReadOnlyDictionary<DateTime, IReadOnlyList<double>> executions,
         out IReadOnlyDictionary<DateTime, TradingActivePosition> activePositions,
-        out IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>> stopDetails)
+        out IReadOnlyDictionary<DateTime, TradingActivePosition> heldPositions,
+        out IReadOnlyDictionary<DateTime, TradingActivePosition> scheduledPositions,
+        out IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>> stopDetails,
+        out IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierExecutionGroup>> executionDetails)
     {
         if (_sp500PriceSeries?.Points is not { Count: > 2 } prices)
         {
             executions = new Dictionary<DateTime, IReadOnlyList<double>>();
             activePositions = new Dictionary<DateTime, TradingActivePosition>();
+            heldPositions = new Dictionary<DateTime, TradingActivePosition>();
+            scheduledPositions = new Dictionary<DateTime, TradingActivePosition>();
             stopDetails = new Dictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>>();
+            executionDetails = new Dictionary<DateTime, IReadOnlyList<TradingChandelierExecutionGroup>>();
             return new Dictionary<DateTime, IReadOnlyList<double>>();
         }
         var combined = new Dictionary<DateTime, List<double>>();
         var detailed = new Dictionary<DateTime, List<TradingChandelierStopGroup>>();
+        var detailedExecutions = new Dictionary<DateTime, List<TradingChandelierExecutionGroup>>();
         var combinedExecutions = new Dictionary<DateTime, List<double>>();
         var combinedHeldQuantities = new Dictionary<DateTime, List<int>>();
+        var combinedChandelierPositions = new Dictionary<DateTime, List<int>>();
+        var combinedProtectedTargets = new Dictionary<DateTime, List<int>>();
         foreach (string key in selected)
         {
             if (!_tradingEnsembles.TryGetValue(key, out TradingEnsembleSeries? series) ||
@@ -2770,10 +2865,46 @@ public partial class BreezeWindow : ChildWindow
                     combinedExecutions[date] = target = [];
                 target.AddRange(fills.Where(double.IsFinite));
             }
+            foreach ((DateTime date, IReadOnlyList<TradingChandelierExecution> fills) in result.ExecutionDetailsByDate)
+            {
+                TradingChandelierExecution[] finite = fills
+                    .Where(item => double.IsFinite(item.StopLevel) && double.IsFinite(item.ExecutionPrice))
+                    .ToArray();
+                if (finite.Length == 0)
+                    continue;
+                if (!detailedExecutions.TryGetValue(date, out List<TradingChandelierExecutionGroup>? groups))
+                    detailedExecutions[date] = groups = [];
+                groups.Add(new TradingChandelierExecutionGroup(key, finite));
+            }
             foreach ((DateTime date, int quantity) in result.HeldQuantityByDate)
             {
                 if (!combinedHeldQuantities.TryGetValue(date, out List<int>? target))
                     combinedHeldQuantities[date] = target = [];
+                target.Add(Math.Clamp(quantity, 0, 10));
+            }
+            int lastStopIndex = int.MinValue;
+            var pointsByDate = series.Points.ToDictionary(point => point.Date.Date);
+            for (int index = startIndex; index <= endIndex; index++)
+            {
+                DateTime date = prices[index].Date.Date;
+                if (result.ExecutionDetailsByDate.ContainsKey(date))
+                    lastStopIndex = index;
+                if (!pointsByDate.TryGetValue(date, out TradingEnsemblePoint? point) ||
+                    !result.HeldQuantityByDate.TryGetValue(date, out int held))
+                    continue;
+                int desired = TradingDesiredQuantity(point, activeMode, series.ModelCount);
+                bool frozenAfterStop = lastStopIndex != int.MinValue &&
+                    index - lastStopIndex <= TradingChandelierSimulation.ReentryDelayBars &&
+                    desired > held;
+                int display = frozenAfterStop ? held : desired;
+                if (!combinedChandelierPositions.TryGetValue(date, out List<int>? target))
+                    combinedChandelierPositions[date] = target = [];
+                target.Add(Math.Clamp(display, 0, 10));
+            }
+            foreach ((DateTime date, int quantity) in result.ProtectedTargetBySignalDate)
+            {
+                if (!combinedProtectedTargets.TryGetValue(date, out List<int>? target))
+                    combinedProtectedTargets[date] = target = [];
                 target.Add(Math.Clamp(quantity, 0, 10));
             }
             if (result.NextBarStops.Count > 0)
@@ -2795,20 +2926,28 @@ public partial class BreezeWindow : ChildWindow
         // The chart needs only the highest (closest protective) level for each date.
         // Collapsing here prevents navigation from creating one marker per open lot.
         executions = CollapseMaximumTradingLevels(combinedExecutions);
-        activePositions = combinedHeldQuantities.ToDictionary(item => item.Key, item =>
+        static IReadOnlyDictionary<DateTime, TradingActivePosition> ToActivePositions(
+            IReadOnlyDictionary<DateTime, List<int>> source, TradingActiveMode mode) =>
+            source.ToDictionary(item => item.Key, item =>
         {
             double total = item.Value.Sum();
             double percentage = item.Value.Count == 0
                 ? double.NaN
                 : total * 100.0 / (item.Value.Count * 10.0);
-            double value = activeMode == BreezeVL.TradingActiveMode.IndependentDeciles
+            double value = mode == BreezeVL.TradingActiveMode.IndependentDeciles
                 ? total
                 : total / item.Value.Count;
             return new TradingActivePosition(value, percentage);
         });
+        activePositions = ToActivePositions(combinedChandelierPositions, activeMode);
+        heldPositions = ToActivePositions(combinedHeldQuantities, activeMode);
+        scheduledPositions = ToActivePositions(combinedProtectedTargets, activeMode);
         stopDetails = detailed.ToDictionary(
             item => item.Key,
             item => (IReadOnlyList<TradingChandelierStopGroup>)item.Value.ToArray());
+        executionDetails = detailedExecutions.ToDictionary(
+            item => item.Key,
+            item => (IReadOnlyList<TradingChandelierExecutionGroup>)item.Value.ToArray());
         return CollapseMaximumTradingLevels(combined);
     }
 
@@ -2880,16 +3019,7 @@ public partial class BreezeWindow : ChildWindow
         foreach (IGrouping<string, string> group in selected.GroupBy(TradingGroupKey))
         {
             string[] keys = group.ToArray();
-            DateTime[] dates = keys
-                .Select(key => _tradingEnsembles.TryGetValue(key, out TradingEnsembleSeries? series)
-                    ? series.Points.LastOrDefault()?.Date.Date
-                    : null)
-                .Where(date => date.HasValue)
-                .Select(date => date!.Value)
-                .ToArray();
-            DateTime? groupDate = dates.Length == 0 ? null : dates.Max();
-            string heading = TradingGroupName(group.Key) +
-                (groupDate.HasValue ? $" · {groupDate:yyyy-MM-dd}" : string.Empty);
+            string heading = TradingGroupName(group.Key);
 
             var contents = new StackPanel();
             contents.Children.Add(new TextBlock
@@ -2910,7 +3040,7 @@ public partial class BreezeWindow : ChildWindow
                     .AppendLine(TradingTargetDescription(key));
                 entry.Append("  Состав: ");
                 if (series is not null)
-                    AppendArchitectureCounts(entry, series.ArchitectureCounts);
+                    AppendModelComposition(entry, series);
                 else
                     entry.Append("ожидается анализ пакета");
                 TradingEnsemblePoint? lastPoint = series?.Points.LastOrDefault(point =>
@@ -3012,19 +3142,22 @@ public partial class BreezeWindow : ChildWindow
             Margin = new Thickness(0, -2, 0, 5)
         });
         var table = new Grid();
-        table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.55, GridUnitType.Star) });
+        table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
+        table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.75, GridUnitType.Star) });
         table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.8, GridUnitType.Star) });
         table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.9, GridUnitType.Star) });
-        AddEfficiencyRow(table, 0, "Ансамбль", "Профит, весь период",
+        AddEfficiencyRow(table, 0, "Ансамбль", "Профит*", "Профит с люстрой*",
             $"Str%, {_tradingPerformanceBars} баров", true);
         int row = 1;
         foreach (TradingEfficiencyRow item in efficiency.Rows)
             AddEfficiencyRow(table, row++, TradingEfficiencyLabel(item.Key),
-                FormatRelativeEfficiency(item.FullPeriod), FormatRelativeEfficiency(item.RecentPerformance), false);
+                FormatRelativeEfficiency(item.Profit),
+                FormatRelativeEfficiency(item.ChandelierProfit),
+                FormatRelativeEfficiency(item.RecentPerformance), false);
         panel.Children.Add(table);
         panel.Children.Add(new TextBlock
         {
-            Text = $"Период: {efficiency.FullStart:yyyy-MM-dd} — {efficiency.FullEnd:yyyy-MM-dd}\n" +
+            Text = $"* Период: {efficiency.FullStart:yyyy-MM-dd} — {efficiency.FullEnd:yyyy-MM-dd}\n" +
                    $"Последние {_tradingPerformanceBars} торговых баров: " +
                    $"{efficiency.RecentStart:yyyy-MM-dd} — {efficiency.RecentEnd:yyyy-MM-dd}",
             FontSize = 11,
@@ -3043,10 +3176,12 @@ public partial class BreezeWindow : ChildWindow
         };
     }
 
-    private static void AddEfficiencyRow(Grid table, int row, string name, string full, string recent, bool header)
+    private static void AddEfficiencyRow(
+        Grid table, int row, string name, string profit, string chandelierProfit,
+        string recent, bool header)
     {
         table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        string[] values = [name, full, recent];
+        string[] values = [name, profit, chandelierProfit, recent];
         for (int column = 0; column < values.Length; column++)
         {
             var cell = new TextBlock
@@ -3096,7 +3231,10 @@ public partial class BreezeWindow : ChildWindow
                 recentPerformance = calculated;
             else if (_tradingPerformanceBars == 125)
                 recentPerformance = series.Last125BenchmarkPercent;
-            rows.Add(new TradingEfficiencyRow(key,
+            rows.Add(new TradingEfficiencyRow(
+                key,
+                CalculateModeProfitWithoutChandelierPercent(
+                    prices, series, fullStartIndex, endIndex, activeMode),
                 CalculateModeProfitPercent(prices, series, fullStartIndex, endIndex, activeMode),
                 recentPerformance));
         }
@@ -3116,6 +3254,38 @@ public partial class BreezeWindow : ChildWindow
             return double.NaN;
         return TradingChandelierSimulation.Run(prices, series, startIndex, endIndex,
             activeMode, TradingEfficiencyStartingCapital).ProfitPercent;
+    }
+
+    internal static double CalculateModeProfitWithoutChandelierPercent(
+        IReadOnlyList<PricePoint> prices,
+        TradingEnsembleSeries series,
+        int startIndex,
+        int endIndex,
+        TradingActiveMode activeMode)
+    {
+        if (startIndex < 0 || endIndex <= startIndex || endIndex >= prices.Count)
+            return double.NaN;
+        var signals = series.Points.ToDictionary(point => point.Date.Date);
+        int held = 0;
+        int? pendingTarget = null;
+        double cash = 0.0;
+        for (int index = startIndex; index <= endIndex; index++)
+        {
+            PricePoint bar = prices[index];
+            if (!(bar.Open > 0) || !(bar.Close > 0) ||
+                !double.IsFinite(bar.Open) || !double.IsFinite(bar.Close) ||
+                !signals.TryGetValue(bar.Date.Date, out TradingEnsemblePoint? point))
+                return double.NaN;
+            if (pendingTarget.HasValue)
+            {
+                int target = Math.Clamp(pendingTarget.Value, 0, 10);
+                cash += (held - target) * bar.Open;
+                held = target;
+            }
+            pendingTarget = TradingDesiredQuantity(point, activeMode, series.ModelCount);
+        }
+        return (cash + held * prices[endIndex].Close) /
+            TradingEfficiencyStartingCapital * 100.0;
     }
 
     internal static int TradingDesiredQuantity(
@@ -3145,10 +3315,11 @@ public partial class BreezeWindow : ChildWindow
         report.AppendLine(TradingModeDescription(activeMode));
         report.AppendLine("Защита: люстра 3,75% от максимального High; повторный вход через один торговый бар");
         report.AppendLine("Str%: исходное среднее по отдельным моделям; от режима торговли не зависит");
-        report.AppendLine($"Ансамбль\tПрофит, весь период\tStr%, {_tradingPerformanceBars} баров");
+        report.AppendLine($"Ансамбль\tПрофит*\tПрофит с люстрой*\tStr%, {_tradingPerformanceBars} баров");
         foreach (TradingEfficiencyRow row in efficiency.Rows)
-            report.AppendLine($"{TradingEfficiencyLabel(row.Key)}\t{FormatRelativeEfficiency(row.FullPeriod)}\t{FormatRelativeEfficiency(row.RecentPerformance)}");
-        report.AppendLine($"Период: {efficiency.FullStart:yyyy-MM-dd} — {efficiency.FullEnd:yyyy-MM-dd}");
+            report.AppendLine($"{TradingEfficiencyLabel(row.Key)}\t{FormatRelativeEfficiency(row.Profit)}\t" +
+                $"{FormatRelativeEfficiency(row.ChandelierProfit)}\t{FormatRelativeEfficiency(row.RecentPerformance)}");
+        report.AppendLine($"* Период: {efficiency.FullStart:yyyy-MM-dd} — {efficiency.FullEnd:yyyy-MM-dd}");
         report.AppendLine($"Последние {_tradingPerformanceBars} торговых баров: " +
             $"{efficiency.RecentStart:yyyy-MM-dd} — {efficiency.RecentEnd:yyyy-MM-dd}");
     }
@@ -3187,6 +3358,56 @@ public partial class BreezeWindow : ChildWindow
         }
     }
 
+    private static void AppendModelComposition(
+        StringBuilder text, TradingEnsembleSeries series)
+    {
+        IReadOnlyList<TradingModelComposition>? composition = series.ModelComposition;
+        if (composition is null || composition.Count == 0)
+        {
+            AppendArchitectureCounts(text, series.ArchitectureCounts);
+            return;
+        }
+
+        int total = composition.Sum(item => item.Count);
+        text.Append("всего ")
+            .Append(total.ToString(CultureInfo.InvariantCulture))
+            .Append(' ')
+            .Append(RussianCountWord(total, "модель", "модели", "моделей"));
+
+        foreach (IGrouping<int, TradingModelComposition> architecture in composition
+                     .GroupBy(item => item.Architecture)
+                     .OrderBy(group => group.Key))
+        {
+            int architectureTotal = architecture.Sum(item => item.Count);
+            text.Append(".\n  ")
+                .Append(TradingArchitectureName(architecture.Key))
+                .Append(" — ")
+                .Append(architectureTotal.ToString(CultureInfo.InvariantCulture))
+                .Append(": ");
+            bool first = true;
+            foreach (TradingModelComposition item in architecture
+                         .OrderByDescending(item => item.IndicatorCount))
+            {
+                if (!first)
+                    text.Append("; ");
+                if (item.IndicatorCount > 0)
+                {
+                    text.Append(item.IndicatorCount.ToString(CultureInfo.InvariantCulture))
+                        .Append(' ')
+                        .Append(RussianCountWord(item.IndicatorCount,
+                            "индикатор", "индикатора", "индикаторов"));
+                }
+                else
+                {
+                    text.Append("число индикаторов не определено");
+                }
+                text.Append(" — ")
+                    .Append(item.Count.ToString(CultureInfo.InvariantCulture));
+                first = false;
+            }
+        }
+    }
+
     private static void AppendArchitectureCounts(
         StringBuilder text, IReadOnlyDictionary<int, int>? architectureCounts)
     {
@@ -3206,6 +3427,19 @@ public partial class BreezeWindow : ChildWindow
             text.Append(count.ToString(CultureInfo.InvariantCulture));
             first = false;
         }
+    }
+
+    private static string RussianCountWord(int count, string one, string few, string many)
+    {
+        int lastHundred = Math.Abs(count) % 100;
+        if (lastHundred is >= 11 and <= 14)
+            return many;
+        return (Math.Abs(count) % 10) switch
+        {
+            1 => one,
+            >= 2 and <= 4 => few,
+            _ => many
+        };
     }
 
     private static string TradingArchitectureName(int architecture) => architecture switch

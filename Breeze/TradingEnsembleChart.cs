@@ -12,12 +12,15 @@ namespace BreezeVL;
 
 internal sealed class TradingEnsembleChart : Border
 {
+    private readonly record struct ChandelierMarkerHit(DateTime Date, double Value, Point Center);
+
     private const int RightPaddingSlots = 2;
     private const int FutureGapSlots = 1;
     private const double PanelGap = 11.0;
     private const double PanelInset = 4.0;
     private const double PanelHeaderHeight = TradingPaneLayout.HeaderHeight;
     private const double PanelBottomInset = 8.0;
+    private const double ChandelierMarkerHintRadius = 12.0;
     internal const double BaseClassificationThreshold = 50.0;
 
     private readonly struct HorizontalTransform
@@ -108,7 +111,13 @@ internal sealed class TradingEnsembleChart : Border
         new Dictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>>();
     private IReadOnlyDictionary<DateTime, IReadOnlyList<double>> _chandelierExecutions =
         new Dictionary<DateTime, IReadOnlyList<double>>();
+    private IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierExecutionGroup>> _chandelierExecutionDetails =
+        new Dictionary<DateTime, IReadOnlyList<TradingChandelierExecutionGroup>>();
     private IReadOnlyDictionary<DateTime, TradingActivePosition> _actualActivePositions =
+        new Dictionary<DateTime, TradingActivePosition>();
+    private IReadOnlyDictionary<DateTime, TradingActivePosition> _heldActivePositions =
+        new Dictionary<DateTime, TradingActivePosition>();
+    private IReadOnlyDictionary<DateTime, TradingActivePosition> _scheduledActivePositions =
         new Dictionary<DateTime, TradingActivePosition>();
     private IReadOnlyDictionary<DateTime, TradingActivePosition> _targetActivePositions =
         new Dictionary<DateTime, TradingActivePosition>();
@@ -245,10 +254,28 @@ internal sealed class TradingEnsembleChart : Border
         _chandelierExecutions = executions;
         if (IsVisible) RenderSeries();
     }
+    public void SetChandelierExecutionDetails(
+        IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierExecutionGroup>> details)
+    {
+        _chandelierExecutionDetails = details;
+        if (IsVisible) RenderSeries();
+    }
     public void SetActualActivePositions(
         IReadOnlyDictionary<DateTime, TradingActivePosition> positions)
     {
         _actualActivePositions = positions;
+        if (IsVisible) RenderSeries();
+    }
+    public void SetHeldActivePositions(
+        IReadOnlyDictionary<DateTime, TradingActivePosition> positions)
+    {
+        _heldActivePositions = positions;
+        if (IsVisible) RenderSeries();
+    }
+    public void SetScheduledActivePositions(
+        IReadOnlyDictionary<DateTime, TradingActivePosition> positions)
+    {
+        _scheduledActivePositions = positions;
         if (IsVisible) RenderSeries();
     }
     public void SetTargetActivePositions(
@@ -634,10 +661,13 @@ internal sealed class TradingEnsembleChart : Border
         StreamGeometry? denseStops = drawIndividualCandles ? null : new StreamGeometry();
         StreamGeometryContext? denseStopContext = denseStops?.Open();
         bool hasDenseStops = false;
+        var stopHits = new List<ChandelierMarkerHit>();
         for (int index = 0; index < _dates.Count; index++)
         {
             if (!TryGetMaximumStop(_dates[index], out double stop))
                 continue;
+            stopHits.Add(new ChandelierMarkerHit(
+                _dates[index], stop, new Point(x(index), Y(stop))));
             bool projected = index == _futureDateIndex;
             if (!projected && denseStopContext is not null)
             {
@@ -663,24 +693,6 @@ internal sealed class TradingEnsembleChart : Border
             Canvas.SetLeft(marker, x(index) - marker.Width / 2.0);
             Canvas.SetTop(marker, Y(stop) - marker.Height / 2.0);
             _canvas.Children.Add(marker);
-            if (projected)
-            {
-                var hitMarker = new Ellipse
-                {
-                    Width = Math.Max(18.0, marker.Width + 10.0),
-                    Height = Math.Max(18.0, marker.Height + 10.0),
-                    Fill = Brushes.Transparent,
-                    Stroke = Brushes.Transparent,
-                    IsHitTestVisible = true
-                };
-                System.Windows.Automation.AutomationProperties.SetName(
-                    hitMarker, "Состав будущего объединённого стопа");
-                ConfigureChandelierStopHint(hitMarker, _dates[index], stop);
-                Canvas.SetLeft(hitMarker, x(index) - hitMarker.Width / 2.0);
-                Canvas.SetTop(hitMarker, Y(stop) - hitMarker.Height / 2.0);
-                Panel.SetZIndex(hitMarker, 20);
-                _canvas.Children.Add(hitMarker);
-            }
         }
         denseStopContext?.Close();
         if (hasDenseStops && denseStops is not null)
@@ -696,16 +708,20 @@ internal sealed class TradingEnsembleChart : Border
                 IsHitTestVisible = false
             });
         }
+        AddChandelierMarkerHitPath(stopHits, false);
         double crossSize = Math.Clamp(_plotWidth / Math.Max(1.0, _slots) * 0.42, 6.0, 9.0);
         StreamGeometry? denseExecutions = drawIndividualCandles ? null : new StreamGeometry();
         StreamGeometryContext? denseExecutionContext = denseExecutions?.Open();
         bool hasDenseExecutions = false;
+        var executionHits = new List<ChandelierMarkerHit>();
         for (int index = 0; index < _dates.Count; index++)
         {
             if (!TryGetMaximumExecution(_dates[index], out double execution))
                 continue;
             double centerX = x(index);
             double centerY = Y(execution);
+            executionHits.Add(new ChandelierMarkerHit(
+                _dates[index], execution, new Point(centerX, centerY)));
             double half = crossSize / 2.0;
             if (denseExecutionContext is not null)
             {
@@ -747,6 +763,7 @@ internal sealed class TradingEnsembleChart : Border
                 IsHitTestVisible = false
             });
         }
+        AddChandelierMarkerHitPath(executionHits, true);
     }
 
     private void DrawPercentPanels(IReadOnlyList<TradingEnsembleSeries> selected, Func<int, double> x,
@@ -1034,13 +1051,15 @@ internal sealed class TradingEnsembleChart : Border
             (maximum - Math.Clamp(value, minimum, maximum)) / (maximum - minimum);
         DrawInteractiveActiveLine(signalValues, x, Y, Brushes.DarkOrange, 1.45,
             "Без люстры — оранжевая линия",
-            "Позиция по сигналу ансамбля без защитной люстры и без задержки повторного входа. " +
-            "Значение на дате D рассчитано после закрытия предыдущего торгового бара и относится " +
-            "к открытию даты D.");
+            "Сигнал ансамбля без защитной люстры и без задержки повторного входа. " +
+            "Значение на дате D рассчитано после закрытия самого бара D и предназначено " +
+            "для исполнения на следующем торговом открытии.");
         DrawInteractiveActiveLine(heldValues, x, Y, Brushes.DarkBlue, 1.8,
             "С люстрой — синяя линия",
-            "Фактически удерживаемая позиция с учётом защитной люстры 3,75%, частичных или " +
-            "полных Stop-выходов и задержки повторного входа.");
+            "Позиция сигнала с защитной люстрой 3,75%. В обычных местах совпадает с " +
+            "оранжевой линией и никуда относительно неё не сдвигается. После Stop показывает " +
+            "фактически оставшиеся лоты на баре D и полностью замораживает повторную покупку " +
+            "на следующую торговую сессию D+1.");
 
         DateTime? labelDate = _lastVisibleRealDate;
         TradingActivePosition? signal = labelDate.HasValue &&
@@ -1145,19 +1164,81 @@ internal sealed class TradingEnsembleChart : Border
         owner.MouseLeave += (_, _) => CloseActiveLineHint(owner);
     }
 
-    private void ConfigureChandelierStopHint(
-        FrameworkElement owner,
-        DateTime date,
-        double combinedStop)
+    private void AddChandelierMarkerHitPath(
+        IReadOnlyList<ChandelierMarkerHit> hits,
+        bool execution)
     {
-        owner.MouseEnter += (_, e) =>
-            BeginChandelierStopHint(owner, date, combinedStop, e.GetPosition(_canvas));
-        owner.MouseMove += (_, e) =>
+        if (hits.Count == 0)
+            return;
+        var geometry = new GeometryGroup();
+        foreach (ChandelierMarkerHit hit in hits)
+            geometry.Children.Add(new EllipseGeometry(
+                hit.Center, ChandelierMarkerHintRadius, ChandelierMarkerHintRadius));
+        geometry.Freeze();
+        var owner = new Path
         {
-            if (ReferenceEquals(_activeLineHintOwner, owner) && !_activeLineHintPopup.IsOpen)
-                _activeLineHintPoint = e.GetPosition(_canvas);
+            Data = geometry,
+            Fill = Brushes.Transparent,
+            Stroke = null,
+            IsHitTestVisible = true
         };
-        owner.MouseLeave += (_, _) => CloseActiveLineHint(owner);
+        System.Windows.Automation.AutomationProperties.SetName(owner,
+            execution ? "Состав исполненных стопов" : "Состав действующих стопов");
+        ChandelierMarkerHit? current = null;
+
+        ChandelierMarkerHit? Nearest(Point point)
+        {
+            ChandelierMarkerHit? nearest = null;
+            double best = ChandelierMarkerHintRadius * ChandelierMarkerHintRadius;
+            foreach (ChandelierMarkerHit hit in hits)
+            {
+                double dx = point.X - hit.Center.X;
+                double dy = point.Y - hit.Center.Y;
+                double distance = dx * dx + dy * dy;
+                if (distance > best)
+                    continue;
+                best = distance;
+                nearest = hit;
+            }
+            return nearest;
+        }
+
+        void Update(MouseEventArgs e, bool force)
+        {
+            Point point = e.GetPosition(_canvas);
+            ChandelierMarkerHit? nearest = Nearest(point);
+            if (!nearest.HasValue)
+            {
+                current = null;
+                CloseActiveLineHint(owner);
+                return;
+            }
+            ChandelierMarkerHit hit = nearest.Value;
+            bool changed = !current.HasValue || current.Value.Date != hit.Date ||
+                           Math.Abs(current.Value.Value - hit.Value) > 0.0000001;
+            current = hit;
+            if (force || changed || !ReferenceEquals(_activeLineHintOwner, owner))
+            {
+                if (execution)
+                    BeginChandelierExecutionHint(owner, hit.Date, hit.Value, point);
+                else
+                    BeginChandelierStopHint(owner, hit.Date, hit.Value, point);
+            }
+            else if (!_activeLineHintPopup.IsOpen)
+            {
+                _activeLineHintPoint = point;
+            }
+        }
+
+        owner.MouseEnter += (_, e) => Update(e, true);
+        owner.MouseMove += (_, e) => Update(e, false);
+        owner.MouseLeave += (_, _) =>
+        {
+            current = null;
+            CloseActiveLineHint(owner);
+        };
+        Panel.SetZIndex(owner, execution ? 22 : 21);
+        _canvas.Children.Add(owner);
     }
 
     private void BeginActiveLineHint(
@@ -1182,37 +1263,207 @@ internal sealed class TradingEnsembleChart : Border
         CloseActiveLineHint();
         _activeLineHintOwner = owner;
         _activeLineHintText.Inlines.Clear();
-        _activeLineHintText.Inlines.Add(new Run($"Стоп на {date:yyyy-MM-dd}")
+        _activeLineHintText.Inlines.Add(new Run($"Действующие Stop · {date:yyyy-MM-dd}")
         {
             FontWeight = FontWeights.SemiBold
         });
         _activeLineHintText.Inlines.Add(new LineBreak());
-        _activeLineHintText.Inlines.Add(new Run($"Объединённый стоп: {combinedStop:N2}"));
+        _activeLineHintText.Inlines.Add(new Run($"Верхняя точка: {combinedStop:N2}"));
 
         if (_chandelierStopDetails.TryGetValue(date.Date,
                 out IReadOnlyList<TradingChandelierStopGroup>? groups))
         {
-            foreach (TradingChandelierStopGroup group in groups
-                         .OrderBy(item => Array.IndexOf(PackageOrder, item.PackageKey)))
+            var orderedLevels = groups
+                .SelectMany(group => group.Stops
+                    .Where(double.IsFinite)
+                    .GroupBy(value => Math.Round(value, 2, MidpointRounding.AwayFromZero))
+                    .Select(level => (group.PackageKey, Level: level.Key, Count: level.Count())))
+                .OrderByDescending(item => item.Level)
+                .ThenBy(item => Array.IndexOf(PackageOrder, item.PackageKey));
+            foreach ((string packageKey, double level, int count) in orderedLevels)
             {
-                foreach (IGrouping<double, double> level in group.Stops
-                             .Where(double.IsFinite)
-                             .GroupBy(value => Math.Round(value, 2, MidpointRounding.AwayFromZero))
-                             .OrderByDescending(item => item.Key))
+                _activeLineHintText.Inlines.Add(new LineBreak());
+                _activeLineHintText.Inlines.Add(new Run(StopPackageLabel(packageKey))
                 {
+                    Foreground = PackageBrush(packageKey),
+                    FontWeight = FontWeights.SemiBold
+                });
+                _activeLineHintText.Inlines.Add(new Run($": {level:N2} × {count}"));
+            }
+
+            if (!_heldActivePositions.ContainsKey(date.Date) && CanShowLotPlan())
+            {
+                DateTime? signalDate = _heldActivePositions.Keys
+                    .Where(candidate => candidate.Date < date.Date &&
+                                        _scheduledActivePositions.ContainsKey(candidate.Date))
+                    .OrderByDescending(candidate => candidate)
+                    .Cast<DateTime?>()
+                    .FirstOrDefault();
+                if (signalDate.HasValue &&
+                    _heldActivePositions.TryGetValue(signalDate.Value.Date,
+                        out TradingActivePosition carried) &&
+                    _scheduledActivePositions.TryGetValue(signalDate.Value.Date,
+                        out TradingActivePosition scheduled))
+                {
+                    double buy = Math.Max(0.0, scheduled.Value - carried.Value);
                     _activeLineHintText.Inlines.Add(new LineBreak());
-                    _activeLineHintText.Inlines.Add(new Run(StopPackageLabel(group.PackageKey))
+                    _activeLineHintText.Inlines.Add(new Run(
+                        $"Перенесено с прошлой сессии: {FormatLots(carried.Value)}"));
+                    _activeLineHintText.Inlines.Add(new LineBreak());
+                    _activeLineHintText.Inlines.Add(new Run(buy > 0.0000001
+                        ? $"Купить на открытии: +{FormatLots(buy)}"
+                        : "Покупка на открытии: не требуется"));
+                    _activeLineHintText.Inlines.Add(new LineBreak());
+                    _activeLineHintText.Inlines.Add(new Run(
+                        $"Цель после открытия: {FormatLots(scheduled.Value)}"));
+                    if (buy > 0.0000001)
                     {
-                        Foreground = PackageBrush(group.PackageKey),
-                        FontWeight = FontWeights.SemiBold
-                    });
-                    string multiplier = level.Count() > 1 ? $" × {level.Count()}" : string.Empty;
-                    _activeLineHintText.Inlines.Add(new Run($": {level.Key:N2}{multiplier}"));
+                        _activeLineHintText.Inlines.Add(new LineBreak());
+                        _activeLineHintText.Inlines.Add(new Run(
+                            "Для новых лотов Stop будет рассчитан после закрытия бара"));
+                    }
                 }
             }
         }
         _activeLineHintPoint = point;
         _activeLineHintTimer.Start();
+    }
+
+    private void BeginChandelierExecutionHint(
+        FrameworkElement owner,
+        DateTime date,
+        double combinedExecution,
+        Point point)
+    {
+        CloseActiveLineHint();
+        _activeLineHintOwner = owner;
+        _activeLineHintText.Inlines.Clear();
+        _activeLineHintText.Inlines.Add(new Run($"Исполненные Stop · {date:yyyy-MM-dd}")
+        {
+            FontWeight = FontWeights.SemiBold
+        });
+        _activeLineHintText.Inlines.Add(new LineBreak());
+        _activeLineHintText.Inlines.Add(new Run($"Верхний крестик: {combinedExecution:N2}"));
+
+        _chandelierExecutionDetails.TryGetValue(date.Date,
+            out IReadOnlyList<TradingChandelierExecutionGroup>? executionGroups);
+        _chandelierStopDetails.TryGetValue(date.Date,
+            out IReadOnlyList<TradingChandelierStopGroup>? stopGroups);
+        int executedCount = executionGroups?.Sum(group => group.Executions.Count) ?? 0;
+        int activeCount = stopGroups?.Sum(group => group.Stops.Count) ?? executedCount;
+        _activeLineHintText.Inlines.Add(new LineBreak());
+        _activeLineHintText.Inlines.Add(new Run($"Исполнено: {executedCount} из {activeCount}"));
+        if (CanShowLotPlan() &&
+            _heldActivePositions.TryGetValue(date.Date, out TradingActivePosition held))
+        {
+            double beforeStops = held.Value + executedCount;
+            _activeLineHintText.Inlines.Add(new LineBreak());
+            _activeLineHintText.Inlines.Add(new Run(
+                $"Позиция перед Stop: {FormatLots(beforeStops)}"));
+            _activeLineHintText.Inlines.Add(new LineBreak());
+            _activeLineHintText.Inlines.Add(new Run(
+                $"Позиция после Stop: {FormatLots(held.Value)}"));
+            if (_targetActivePositions.TryGetValue(date.Date, out TradingActivePosition rawTarget))
+            {
+                _activeLineHintText.Inlines.Add(new LineBreak());
+                _activeLineHintText.Inlines.Add(new Run(
+                    $"Новый сигнал без люстры: {FormatLots(rawTarget.Value)}"));
+                if (_scheduledActivePositions.TryGetValue(date.Date,
+                        out TradingActivePosition scheduledTarget) &&
+                    rawTarget.Value > scheduledTarget.Value + 0.0000001)
+                {
+                    _activeLineHintText.Inlines.Add(new LineBreak());
+                    _activeLineHintText.Inlines.Add(new Run(
+                        $"Отложено к покупке: +{FormatLots(rawTarget.Value - scheduledTarget.Value)}"));
+                }
+            }
+        }
+
+        foreach (TradingChandelierExecutionGroup group in (executionGroups ?? [])
+                     .OrderBy(item => Array.IndexOf(PackageOrder, item.PackageKey)))
+        {
+            foreach (IGrouping<(double Stop, double Fill), TradingChandelierExecution> level in
+                     group.Executions
+                         .Where(item => double.IsFinite(item.StopLevel) && double.IsFinite(item.ExecutionPrice))
+                         .GroupBy(item => (
+                             Stop: Math.Round(item.StopLevel, 2, MidpointRounding.AwayFromZero),
+                             Fill: Math.Round(item.ExecutionPrice, 2, MidpointRounding.AwayFromZero)))
+                         .OrderByDescending(item => item.Key.Fill)
+                         .ThenByDescending(item => item.Key.Stop))
+            {
+                _activeLineHintText.Inlines.Add(new LineBreak());
+                _activeLineHintText.Inlines.Add(new Run(StopPackageLabel(group.PackageKey))
+                {
+                    Foreground = PackageBrush(group.PackageKey),
+                    FontWeight = FontWeights.SemiBold
+                });
+                string multiplier = level.Count() > 1 ? $" × {level.Count()}" : string.Empty;
+                string value = Math.Abs(level.Key.Stop - level.Key.Fill) < 0.005
+                    ? $"Исполнено: {level.Key.Stop:N2}{multiplier}"
+                    : $"Stop {level.Key.Stop:N2} → исполнено {level.Key.Fill:N2}{multiplier} (гэп)";
+                _activeLineHintText.Inlines.Add(new Run($": {value}"));
+            }
+        }
+
+        var executionsByPackage = (executionGroups ?? [])
+            .ToDictionary(group => group.PackageKey, group => group.Executions
+                .GroupBy(item => Math.Round(item.StopLevel, 2, MidpointRounding.AwayFromZero))
+                .ToDictionary(level => level.Key, level => level.Count()),
+                StringComparer.OrdinalIgnoreCase);
+        foreach (TradingChandelierStopGroup group in (stopGroups ?? [])
+                     .OrderBy(item => Array.IndexOf(PackageOrder, item.PackageKey)))
+        {
+            var remaining = group.Stops
+                .Where(double.IsFinite)
+                .GroupBy(value => Math.Round(value, 2, MidpointRounding.AwayFromZero))
+                .Select(level =>
+                {
+                    int executed = executionsByPackage.TryGetValue(group.PackageKey, out Dictionary<double, int>? counts) &&
+                                   counts.TryGetValue(level.Key, out int count) ? count : 0;
+                    return (Level: level.Key, Count: Math.Max(0, level.Count() - executed));
+                })
+                .Where(item => item.Count > 0)
+                .OrderByDescending(item => item.Level);
+            foreach ((double level, int count) in remaining)
+            {
+                _activeLineHintText.Inlines.Add(new LineBreak());
+                _activeLineHintText.Inlines.Add(new Run(StopPackageLabel(group.PackageKey))
+                {
+                    Foreground = PackageBrush(group.PackageKey),
+                    FontWeight = FontWeights.SemiBold
+                });
+                string multiplier = count > 1 ? $" × {count}" : string.Empty;
+                _activeLineHintText.Inlines.Add(new Run($": Не исполнено: {level:N2}{multiplier}"));
+            }
+        }
+        _activeLineHintPoint = point;
+        _activeLineHintTimer.Start();
+    }
+
+    private bool CanShowLotPlan() =>
+        _activeMode == TradingActiveMode.IndependentDeciles || _selectedPackages.Count == 1;
+
+    private string FormatLotCount(double value) =>
+        Math.Abs(value - Math.Round(value)) < 0.0000001
+            ? value.ToString("0", CultureInfo.InvariantCulture)
+            : value.ToString("0.0", CultureInfo.InvariantCulture);
+
+    private string FormatLots(double value)
+    {
+        string count = FormatLotCount(value);
+        if (Math.Abs(value - Math.Round(value)) >= 0.0000001)
+            return $"{count} лота";
+        int integer = Math.Abs((int)Math.Round(value));
+        int lastTwo = integer % 100;
+        string noun = lastTwo is >= 11 and <= 14
+            ? "лотов"
+            : (integer % 10) switch
+            {
+                1 => "лот",
+                2 or 3 or 4 => "лота",
+                _ => "лотов"
+            };
+        return $"{count} {noun}";
     }
 
     private void OpenActiveLineHint()
@@ -1544,7 +1795,7 @@ internal sealed class TradingEnsembleChart : Border
         "Encog-ZZ1", "Encog-ZZ2"
     ];
 
-    private static string StopPackageLabel(string key) => key switch
+    internal static string StopPackageLabel(string key) => key switch
     {
         "GPU-ZZ1" => "GPU ZZ1",
         "GPU-ZZ2" => "GPU ZZ2",

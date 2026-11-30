@@ -136,8 +136,8 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
                 double[,]? modelForecastCounts = CreateForecastCountsLike(forecastCounts);
                 double[] forecast = RunModel(modelFile, bars.Count, features, parameters, forecastFeatures,
                     firstForecastOrigin, modelForecastCounts, cancellationToken);
-                models.Add(new ModelForecast(Path.GetFileName(modelFile), ParseBench(Path.GetFileName(modelFile)),
-                    parameters.NetworkType, features.StartIndex, forecast));
+                models.Add(CreateModelForecast(
+                    Path.GetFileName(modelFile), parameters.NetworkType, features.StartIndex, forecast));
                 MergeForecastCounts(forecastCounts, modelForecastCounts);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -147,7 +147,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
             throw new InvalidOperationException($"В {packageName} нет комплектных моделей метода {method}." +
                 (failures.Count > 0 ? $" Первая ошибка: {failures[0]}" : string.Empty));
 
-        return BuildSeries(bars, packageName, models, forecastCounts, firstForecastOrigin, FailureSummary(failures), legacyFeatures);
+        return BuildSeries(bars, packageName, models, forecastCounts, firstForecastOrigin, FailureSummary(failures));
     }
 
     private TradingEnsembleSeries CalculateTorchPackage(
@@ -181,8 +181,8 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
                 double[,]? modelForecastCounts = CreateForecastCountsLike(forecastCounts);
                 double[] values = RunTorchModel(modelFile, bars.Count, features, parameters,
                     forecastFeatures, firstForecastOrigin, modelForecastCounts, cancellationToken);
-                models.Add(new ModelForecast(Path.GetFileName(modelFile), ParseBench(Path.GetFileName(modelFile)),
-                    1, features.StartIndex, values));
+                models.Add(CreateModelForecast(
+                    Path.GetFileName(modelFile), 1, features.StartIndex, values));
                 MergeForecastCounts(forecastCounts, modelForecastCounts);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -191,7 +191,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
         if (models.Count == 0)
             throw new InvalidOperationException($"В {packageName} нет комплектных PT-моделей метода {method}." +
                 (failures.Count > 0 ? $" Первая ошибка: {failures[0]}" : string.Empty));
-        return BuildSeries(bars, packageName, models, forecastCounts, firstForecastOrigin, FailureSummary(failures), true);
+        return BuildSeries(bars, packageName, models, forecastCounts, firstForecastOrigin, FailureSummary(failures));
     }
 
     private TradingEnsembleSeries CalculateEncogPackage(
@@ -225,8 +225,8 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
                 double[,]? modelForecastCounts = CreateForecastCountsLike(forecastCounts);
                 double[] values = RunEncogModel(modelFile, bars.Count, features, parameters,
                     forecastFeatures, firstForecastOrigin, modelForecastCounts, cancellationToken);
-                models.Add(new ModelForecast(Path.GetFileName(iniFile), ParseBench(Path.GetFileName(iniFile)),
-                    parameters.NetworkType, features.StartIndex, values));
+                models.Add(CreateModelForecast(
+                    Path.GetFileName(iniFile), parameters.NetworkType, features.StartIndex, values));
                 MergeForecastCounts(forecastCounts, modelForecastCounts);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -235,24 +235,25 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
         if (models.Count == 0)
             throw new InvalidOperationException($"В {packageName} нет комплектных EG/INI-моделей метода {method}." +
                 (failures.Count > 0 ? $" Первая ошибка: {failures[0]}" : string.Empty));
-        return BuildSeries(bars, packageName, models, forecastCounts, firstForecastOrigin, FailureSummary(failures), true);
+        return BuildSeries(bars, packageName, models, forecastCounts, firstForecastOrigin, FailureSummary(failures));
     }
 
     private static TradingEnsembleSeries BuildSeries(
         BarHistory bars, string packageName, IReadOnlyList<ModelForecast> models,
-        double[,]? forecastCounts, int firstForecastOrigin, string warning, bool legacyOrder = false)
+        double[,]? forecastCounts, int firstForecastOrigin, string warning)
     {
         double[] ensemble = new double[bars.Count];
         foreach (ModelForecast model in models)
             for (int bar = 0; bar < bars.Count; bar++) ensemble[bar] += model.Values[bar];
-        List<ModelForecast> sorted = models.ToList();
-        if (legacyOrder)
-            // The source strategy uses List.Sort on Bench alone, including ties.
-            // A filename tie-break changes decile membership and actual trades.
-            sorted.Sort((a, b) => a.Bench.CompareTo(b.Bench));
-        else
-            sorted = sorted.OrderBy(model => model.Bench)
-                .ThenBy(model => model.FileName, StringComparer.OrdinalIgnoreCase).ToList();
+        // Canonical model ranking shared with the generator and the Wealth-Lab
+        // trading strategy.  The first group is the strongest decile.
+        List<ModelForecast> sorted = models
+            .OrderByDescending(model => model.Bench)
+            .ThenBy(model => model.Penalty)
+            .ThenBy(model => model.Deals)
+            .ThenByDescending(model => model.Test)
+            .ThenBy(model => model.FileName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
         var deciles = Enumerable.Range(0, 10).Select(_ => new double[bars.Count]).ToArray();
         var counts = new int[10];
         for (int modelIndex = 0; modelIndex < sorted.Count; modelIndex++)
@@ -286,13 +287,20 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
             .GroupBy(model => model.NetworkType)
             .OrderBy(group => group.Key)
             .ToDictionary(group => group.Key, group => group.Count());
+        IReadOnlyList<TradingModelComposition> modelComposition = models
+            .GroupBy(model => (model.NetworkType, model.IndicatorCount))
+            .OrderBy(group => group.Key.NetworkType)
+            .ThenByDescending(group => group.Key.IndicatorCount)
+            .Select(group => new TradingModelComposition(
+                group.Key.NetworkType, group.Key.IndicatorCount, group.Count()))
+            .ToArray();
         int validFromIndex = Math.Clamp(models.Max(model => model.StartIndex), 0, bars.Count - 1);
         double last125BenchmarkPercent = CalculateLast125BenchmarkPercent(bars, models);
         IReadOnlyDictionary<int, double> benchmarkPercentByLookback =
             CalculateBenchmarkPercentByLookback(bars, models);
         return new TradingEnsembleSeries(packageName, points, forecasts, models.Count, warning,
             architectureCounts, bars.DateTimes[validFromIndex].Date, last125BenchmarkPercent,
-            benchmarkPercentByLookback);
+            benchmarkPercentByLookback, modelComposition);
     }
 
     private static IReadOnlyDictionary<int, double> CalculateBenchmarkPercentByLookback(
@@ -816,16 +824,42 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
             Int("addLayer", 3), Int("exit_type", 1), activeFeatures, featureWeights);
     }
 
-    private static double ParseBench(string name)
+    private static ModelForecast CreateModelForecast(
+        string fileName, int networkType, int startIndex, double[] values) =>
+        new(
+            fileName,
+            ParseModelMetric(fileName, "Bench", double.NegativeInfinity),
+            ParseModelMetric(fileName, "Penalty", double.PositiveInfinity),
+            ParseModelMetric(fileName, "Deals", double.PositiveInfinity),
+            ParseModelMetric(fileName, "Test", double.NegativeInfinity),
+            networkType,
+            ParseIndicatorCount(fileName),
+            startIndex,
+            values);
+
+    private static int ParseIndicatorCount(string fileName)
     {
-        Match match = Regex.Match(name, @"Bench\s*=?\s*(-?\d+(?:\.\d+)?)", RegexOptions.IgnoreCase);
+        Match match = Regex.Match(fileName, @"^(\d+)_", RegexOptions.CultureInvariant);
+        return match.Success && int.TryParse(match.Groups[1].Value, NumberStyles.Integer,
+            CultureInfo.InvariantCulture, out int count) && count > 0
+            ? count
+            : 0;
+    }
+
+    private static double ParseModelMetric(string name, string metric, double missingValue)
+    {
+        Match match = Regex.Match(
+            name,
+            $@"(?:^|_){Regex.Escape(metric)}\s*=?\s*(-?\d+(?:\.\d+)?)",
+            RegexOptions.IgnoreCase);
         return match.Success && double.TryParse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
-            ? value : double.NaN;
+            ? value : missingValue;
     }
 
     private sealed record FeatureSet(Dictionary<string, TimeSeries> Map, int StartIndex);
     private sealed record ModelForecast(
-        string FileName, double Bench, int NetworkType, int StartIndex, double[] Values);
+        string FileName, double Bench, double Penalty, double Deals, double Test,
+        int NetworkType, int IndicatorCount, int StartIndex, double[] Values);
     private sealed record ModelParameters(
         int NetworkType, int ContextMode, double Level, int CalculationMethod,
         int InputGradations, int ValidationWithoutGradation,

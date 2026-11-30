@@ -42,6 +42,7 @@
     "B12": "Широта Nasdaq растёт, а среди трёх широт S&P растут менее двух. Проверяется только текущее наблюдение.",
     "B13": "Широта SMA200 не ниже 60%; размах её значений за 10 баров не превышает 5 процентных пунктов, цена за эти 10 баров выросла.",
     "B14": "При текущей просадке не менее 3% в прошлых 252 барах ищется завершённая 20-барная коррекция близкой глубины с допуском 2 процентных пункта. Среднее ухудшение широты делится на 20 процентных пунктов.",
+    "B15": "First 70% или Confirmed 75% начинает либо перезапускает 96-сессионный период Nasdaq Repair. D01–48: значение 0; D49–64: значение 1; D65–96: значение 2/3; затем 0.",
     "P01": "Изменение от открытия до закрытия в процентах делится на 2 с сохранением знака; результат ограничен диапазоном −1…+1.",
     "P02": "Зелёная свеча, минимум ниже минимума предыдущего дня, нижняя тень составляет не менее 40% полного диапазона свечи.",
     "P03": "ATRP(1) делится на медиану ATRP(1) предыдущих 20 баров, затем вычитается 1; результат ограничен диапазоном 0…1. Это всплеск волатильности без направления.",
@@ -93,6 +94,7 @@
   "status": "runtime_connected",
   "purpose": "Single human-readable catalogue of Breeze market rules and their independent use in Breeze scoring and TorchSharp threshold correction.",
   "invariants": [
+    "Permanent rule numbers are stable catalogue identities, not a contiguous runtime count: the score vector has 76 entries, 11 additional runtime states use numbers 131..141, and B15 uses number 150.",
     "number is permanent and never reused",
     "id is the stable code key",
     "detector is shared; Breeze and TorchSharp applications are independent",
@@ -167,6 +169,16 @@
     "activation": "How an observed event remains active for TorchSharp.",
     "calibration_by_context": "Sparse per-rule results for ZZ1/ZZ2/ZZ3 and trading modes 0/1; Boss is derived and is never stored here.",
     "documentation": "Human explanation and research provenance."
+  },
+  "scoring": {
+    "formula": "bias 50 + sum(rule value * selected profile weight)",
+    "normalization": "clamp_to_0_100",
+    "weights_source": "rules[].breeze.weights",
+    "profiles": {
+      "soft": { "entry": null, "exit": null },
+      "standard": { "entry": null, "exit": null },
+      "hard": { "entry": null, "exit": null }
+    }
   },
   "rules": [
     {

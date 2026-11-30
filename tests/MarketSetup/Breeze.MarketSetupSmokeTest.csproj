@@ -17,6 +17,8 @@
     <Compile Include="../../Rules2ResearchStrategy.cs" Link="Rules2Engine.cs" />
     <Compile Include="../../Breeze/Rules2HoldConfidence.cs" Link="Rules2HoldConfidence.cs" />
     <Compile Include="../../Breeze/Rules2MarketCatalog.cs" Link="Rules2MarketCatalog.cs" />
+    <Compile Include="../../Breeze/Rules2RuleCatalog.cs" Link="Rules2RuleCatalog.cs" />
+    <Compile Include="../../Breeze/RuleCatalogModels.cs" Link="RuleCatalogModels.cs" />
     <Compile Include="../../Breeze/ScoringModels.cs" Link="ScoringModels.cs" />
     <Compile Include="../../Breeze/EmaAdditionalStates.cs" Link="EmaAdditionalStates.cs" />
     <Compile Include="../../Breeze/MarketSetupViewState.cs" Link="MarketSetupViewState.cs" />
@@ -25,6 +27,7 @@
     <Compile Include="../../Breeze/BreezeMarketCatalog.cs" Link="BreezeMarketCatalog.cs" />
     <Compile Include="../../Breeze.Strategies/BreezeHoldPositionStrategy_new.cs" Link="EventModel.cs" />
     <EmbeddedResource Include="../../Breeze/BreezeRules.json" Link="BreezeRules.json" />
+    <EmbeddedResource Include="../../Breeze/BreezeRules2.json" Link="BreezeRules2.json" />
     <EmbeddedResource Include="../../Breeze/BreezeEventCatalog.json" Link="BreezeEventCatalog.json" />
     <Reference Include="WealthLab.Core"><HintPath>$(WealthLabInstallDir)/WealthLab.Core.dll</HintPath></Reference>
     <Reference Include="WealthLab.TASC"><HintPath>$(WealthLabInstallDir)/WealthLab.TASC.dll</HintPath></Reference>

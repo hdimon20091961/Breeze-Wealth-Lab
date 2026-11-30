@@ -9,19 +9,17 @@ internal static class Rules2HoldConfidenceCalculator
 {
     internal const string DataDirectory = @"D:\fear_greed_close\Breeze";
     internal const string CurvePath = @"D:\fear_greed_close\vix_term_structure_rules2.csv";
-    internal static readonly ScoreWeights Weights = new(-4.5, -2.5, -1.5, 1, 0, -.25, .5, 1.75, 0, -1);
-    private static readonly FeatureSettings Settings = new(-.9, 3, 6, 3, 11, 35, 67.5, 57.5, 7.5, 2.5, .10);
+    internal static ScoreWeights Weights => Rules2RuleCatalog.Current.Weights;
     private static readonly object CacheLock = new();
     private static string? _signature;
     private static HoldConfidenceSeries[]? _profiles;
     private static string _warning = string.Empty;
 
-    internal static (double Entry, double Exit) Thresholds(int profile) => profile switch
+    internal static (double Entry, double Exit) Thresholds(int profile)
     {
-        0 => (50, 50),
-        2 => (55, 53.75),
-        _ => (55, 50)
-    };
+        Rules2ProfileThreshold value = Rules2RuleCatalog.Current.Profile(profile);
+        return (value.Entry, value.Exit);
+    }
 
     internal static double Normalize(double raw) => double.IsFinite(raw)
         ? 100 * (raw - Weights.MinimumScore) / (Weights.MaximumScore - Weights.MinimumScore)
@@ -62,9 +60,15 @@ internal static class Rules2HoldConfidenceCalculator
     }
 
     internal static IReadOnlyList<FeatureRow> CalculateFeatures(IReadOnlyList<InputRow> inputs) =>
-        Rules2Engine.Calculate(inputs, Settings, PullbackResumeSettings.Default,
-            new(20, 10, 1, 0, 0), new(4, -.2, 0, .5, 0), new(7, 1.5, 3, 5, .5),
-            new(4, 1.5, 5, 7, .25), new(.02, 0, 0, 20, 1), new(10, 2, .25, .5, 1.5));
+        Rules2Engine.Calculate(inputs,
+            Rules2RuleCatalog.Current.FeatureSettings,
+            Rules2RuleCatalog.Current.PullbackResumeSettings,
+            Rules2RuleCatalog.Current.LowBreadthNewLowSettings,
+            Rules2RuleCatalog.Current.UnconfirmedStressSettings,
+            Rules2RuleCatalog.Current.BreadthVelocitySettings,
+            Rules2RuleCatalog.Current.EmaFanTrendSettings,
+            Rules2RuleCatalog.Current.RecoveryAsymmetrySettings,
+            Rules2RuleCatalog.Current.VolumeConfirmationSettings);
 
     internal static HoldConfidenceSeries Calculate(IReadOnlyList<FeatureRow> features, int profile)
     {

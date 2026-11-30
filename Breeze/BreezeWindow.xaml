@@ -653,6 +653,7 @@
                                         </Grid.ColumnDefinitions>
                                         <Button x:Name="CopyTradingEnsemblesButton" Grid.Column="0"
                                                 Width="25" Height="24" Margin="0,0,7,0" Padding="0"
+                                                VerticalAlignment="Top"
                                                 Background="Transparent" BorderBrush="#AAB8C5"
                                                 ToolTip="Скопировать весь отчёт об активных ансамблях"
                                                 Click="CopyTradingEnsemblesClick">
@@ -660,9 +661,9 @@
                                                        FontSize="13" Foreground="#25303D"
                                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Button>
-                                        <TextBlock x:Name="TradingAnalysisTitle" Grid.Column="1" Text="Активные ансамбли: Last — · Stop —"
-                                                   FontSize="15" FontWeight="SemiBold" Foreground="#25303D"
-                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock x:Name="TradingAnalysisTitle" Grid.Column="1" Text="Состояние активных ансамблей"
+                                                   FontSize="12" FontWeight="Normal" Foreground="#25303D"
+                                                   VerticalAlignment="Center" TextWrapping="Wrap" TextTrimming="None"/>
                                     </Grid>
                                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                                   HorizontalScrollBarVisibility="Disabled">

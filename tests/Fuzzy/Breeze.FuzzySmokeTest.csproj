@@ -20,6 +20,7 @@
     <Compile Include="..\..\Breeze\NasdaqRepair.cs" Link="NasdaqRepair.cs" />
     <Compile Include="..\..\Breeze\BreezeResearchHelp.cs" Link="BreezeResearchHelp.cs" />
     <Compile Include="..\..\Breeze\BreezeRuleCatalog.cs" Link="BreezeRuleCatalog.cs" />
+    <Compile Include="..\..\Breeze\RuleCatalogModels.cs" Link="RuleCatalogModels.cs" />
     <Compile Include="..\..\Breeze\EmaAdditionalStates.cs" Link="EmaAdditionalStates.cs" />
     <Compile Include="..\..\Breeze.Strategies\BreezeHoldPositionStrategy_new.cs" Link="BreezeHoldPositionEventModel.cs" />
     <EmbeddedResource Include="..\..\Breeze\BreezeRules.json" Link="BreezeRules.json" />

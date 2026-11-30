@@ -1,10 +1,34 @@
 param(
     [string]$WealthLabDirectory = 'C:\Program Files\Quantacula, LLC\WealthLab 8',
     [switch]$BreezeOnly,
-    [string]$LayoutDirectory = (Join-Path $env:APPDATA 'WealthLab8')
+    [string]$LayoutDirectory = (Join-Path $env:APPDATA 'WealthLab8'),
+    [switch]$SkipBuild
 )
 
 $ErrorActionPreference = 'Stop'
+
+# There must be exactly one deployable Breeze artifact.  Always refresh that
+# canonical x64 output before elevation/copying, so an older bin\x64 build can
+# never be installed after somebody compiled the default configuration.
+if (-not $SkipBuild) {
+    $builds = @(@{
+        Project = Join-Path $PSScriptRoot 'Breeze\Breeze.csproj'
+        Arguments = @('-c', 'Release', '-p:Platform=x64', '--no-restore')
+    })
+    if (-not $BreezeOnly) {
+        $builds += @{
+            Project = Join-Path $PSScriptRoot 'Breeze.Strategies\Breeze.Strategies.csproj'
+            Arguments = @('-c', 'Release', '--no-restore')
+        }
+    }
+    foreach ($build in $builds) {
+        [string[]]$dotnetArguments = @('build', $build.Project) + $build.Arguments
+        & dotnet @dotnetArguments
+        if ($LASTEXITCODE -ne 0) {
+            throw "Canonical deployment build failed: $($build.Project)"
+        }
+    }
+}
 
 $currentIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $currentPrincipal = [Security.Principal.WindowsPrincipal]::new($currentIdentity)
@@ -18,6 +42,7 @@ if (-not $currentPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Adm
         $elevationArguments += @('-WealthLabDirectory', ('"' + $WealthLabDirectory + '"'))
     }
     if ($BreezeOnly) { $elevationArguments += '-BreezeOnly' }
+    $elevationArguments += '-SkipBuild'
     if ($PSBoundParameters.ContainsKey('LayoutDirectory')) {
         $elevationArguments += @('-LayoutDirectory', ('"' + $LayoutDirectory + '"'))
     }
@@ -39,6 +64,9 @@ $files = @(@{
 }, @{
     Source = Join-Path $PSScriptRoot 'Breeze\bin\x64\Release\net8.0-windows\BreezeRules.json'
     Destination = Join-Path $WealthLabDirectory 'BreezeRules.json'
+}, @{
+    Source = Join-Path $PSScriptRoot 'Breeze\bin\x64\Release\net8.0-windows\BreezeRules2.json'
+    Destination = Join-Path $WealthLabDirectory 'BreezeRules2.json'
 }, @{
     Source = Join-Path $PSScriptRoot 'Breeze\bin\x64\Release\net8.0-windows\BreezeEventCatalog.json'
     Destination = Join-Path $WealthLabDirectory 'BreezeEventCatalog.json'

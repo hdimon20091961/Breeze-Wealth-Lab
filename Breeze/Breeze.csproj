@@ -5,6 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Platforms>AnyCPU;x64</Platforms>
+    <!-- Wealth-Lab is x64. Keep the command-line default aligned with the
+         only artifact that the deployment scripts are allowed to install. -->
+    <Platform>x64</Platform>
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>Breeze</AssemblyName>
     <RootNamespace>BreezeVL</RootNamespace>
@@ -53,9 +56,13 @@
                       CopyToOutputDirectory="PreserveNewest"
                       CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="BreezeRules.json" />
+    <EmbeddedResource Include="BreezeRules2.json" />
     <EmbeddedResource Include="BreezeEventCatalog.json" />
     <None Update="BreezeEventCatalog.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="BreezeRules.json"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Update="BreezeRules2.json"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
     <!-- The DLL and the standalone Wealth-Lab strategy compile the same
