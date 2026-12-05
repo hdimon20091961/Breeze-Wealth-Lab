@@ -53,7 +53,7 @@ Console.WriteLine("Model position sizing: fixed 50% level, 0/10 contracts verifi
 var researchProfiles = new List<HoldConfidenceSeries>();
 for (int profile = 0; profile < 3; profile++)
 {
-    if (!ResearchHoldConfidenceCalculator.TryCalculate(profile, null, out HoldConfidenceSeries researchSeries,
+    if (!ResearchHoldConfidenceCalculator.TryCalculate(profile, null, null, out HoldConfidenceSeries researchSeries,
             out string researchError, out ResearchCalculationFailure failure))
         throw new InvalidOperationException($"Research profile {profile} failed: {researchError}");
     if (failure != ResearchCalculationFailure.None)
@@ -74,13 +74,74 @@ var repairSeries = new NasdaqRepairSeries(25, 30, 70, 75, 3, 1, 96,
     new NasdaqRepairPoint(repairDate, 80, 80, false, false, NasdaqRepairStage.Confirmed,
         48, repairDate.AddDays(-70), 1, false, null)
 ]);
-if (!ResearchHoldConfidenceCalculator.TryCalculate(1, repairSeries, out HoldConfidenceSeries repairScored,
+if (!ResearchHoldConfidenceCalculator.TryCalculate(1, repairSeries, null, out HoldConfidenceSeries repairScored,
         out string repairError, out _) ||
     Math.Abs(repairScored.Points[^1].Value - researchProfiles[1].Points[^1].Value - 7.5) > 0.000001 ||
     !repairScored.Points[^1].Rationale.Contains("активно окно D49–64: +7,5", StringComparison.Ordinal) ||
     !repairScored.Points[^1].TopContributions.Contains("отсроченное окно Nasdaq Repair: +7.5", StringComparison.Ordinal))
     throw new InvalidOperationException($"Nasdaq Repair Rules1 injection failed: {repairError}");
 Console.WriteLine("Nasdaq Repair Rules1: delayed +7.5 score, start date and Top-10 contribution verified.");
+var vxnSeries = new VxnReversalSeries("fixture", string.Empty,
+[
+    new VxnReversalPoint(repairDate, true, 10, true, true, 0, 1.0)
+    {
+        SignalQqqDrawdownPercent = 0.5,
+        DrawdownMultiplier = 1.0
+    }
+]);
+if (!ResearchHoldConfidenceCalculator.TryCalculate(1, null, vxnSeries,
+        out HoldConfidenceSeries vxnScored, out string vxnError, out _) ||
+    Math.Abs(vxnScored.Points[^1].Value - researchProfiles[1].Points[^1].Value - 10.0) > 0.000001 ||
+    !vxnScored.Points[^1].Rationale.Contains("вклад +10 баллов Rules1", StringComparison.Ordinal) ||
+    !vxnScored.Points[^1].TopContributions.Contains("ступенчатое окно разворота VXN: +10.0", StringComparison.Ordinal))
+    throw new InvalidOperationException($"VXN Rules1 injection failed: {vxnError}");
+var fadingVxnSeries = new VxnReversalSeries("fixture", string.Empty,
+[
+    new VxnReversalPoint(repairDate, false, double.NaN, false, true, 9, 0.8)
+    {
+        SignalQqqDrawdownPercent = 6.0,
+        DrawdownMultiplier = 1.0
+    }
+]);
+if (!ResearchHoldConfidenceCalculator.TryCalculate(1, null, fadingVxnSeries,
+        out HoldConfidenceSeries fadingVxnScored, out string fadingVxnError, out _) ||
+    Math.Abs(fadingVxnScored.Points[^1].Value - researchProfiles[1].Points[^1].Value - 8.0) > 0.000001 ||
+    !fadingVxnScored.Points[^1].Rationale.Contains("вклад +8 баллов Rules1", StringComparison.Ordinal) ||
+    !fadingVxnScored.Points[^1].Rationale.Contains("событие не отменяется", StringComparison.Ordinal))
+    throw new InvalidOperationException($"Fading VXN lifecycle failed: {fadingVxnError}");
+var weakVxnSeries = new VxnReversalSeries("fixture", string.Empty,
+[
+    new VxnReversalPoint(repairDate, true, 10, true, true, 0, 0.5)
+    {
+        SignalQqqDrawdownPercent = 3.0,
+        DrawdownMultiplier = 0.5
+    }
+]);
+if (!ResearchHoldConfidenceCalculator.TryCalculate(1, null, weakVxnSeries,
+        out HoldConfidenceSeries weakVxnScored, out string weakVxnError, out _) ||
+    Math.Abs(weakVxnScored.Points[^1].Value - researchProfiles[1].Points[^1].Value - 5.0) > 0.000001 ||
+    !weakVxnScored.Points[^1].Rationale.Contains("вклад +5 баллов Rules1", StringComparison.Ordinal) ||
+    !weakVxnScored.Points[^1].Rationale.Contains("слабая зона", StringComparison.Ordinal))
+    throw new InvalidOperationException($"Weak-zone VXN lifecycle failed: {weakVxnError}");
+if (VxnReversalCalculator.DrawdownMultiplierFor(0.999) != 1.0 ||
+    VxnReversalCalculator.DrawdownMultiplierFor(1.0) != 0.5 ||
+    VxnReversalCalculator.DrawdownMultiplierFor(4.999) != 0.5 ||
+    VxnReversalCalculator.DrawdownMultiplierFor(5.0) != 1.0 ||
+    VxnReversalCalculator.DrawdownMultiplierFor(double.NaN) != 0.5 ||
+    VxnReversalCalculator.ScoreValueForAge(0, 0.5) != 0.5 ||
+    Math.Abs(VxnReversalCalculator.ScoreValueForAge(9, 0.5) - 0.4) > 0.000001 ||
+    VxnReversalCalculator.ScoreValueForAge(11, 1.0) != 0.0)
+    throw new InvalidOperationException("V-shaped VXN drawdown and age boundaries failed.");
+var unknownVxnSeries = new VxnReversalSeries("fixture", "unknown fixture",
+[
+    new VxnReversalPoint(repairDate, false, double.NaN, false, false, -1, 0.0)
+]);
+if (!ResearchHoldConfidenceCalculator.TryCalculate(1, null, unknownVxnSeries,
+        out HoldConfidenceSeries unknownVxnScored, out string unknownVxnError, out _) ||
+    Math.Abs(unknownVxnScored.Points[^1].Value - researchProfiles[1].Points[^1].Value) > 0.000001 ||
+    !unknownVxnScored.Points[^1].Rationale.Contains("новый сигнал определить нельзя", StringComparison.Ordinal))
+    throw new InvalidOperationException($"Unknown VXN zero-weight handling failed: {unknownVxnError}");
+Console.WriteLine("VXN Rules1: V-shaped +10/+5 on D01-09, +8/+4 on D10-11; boundaries and missing-data lifecycle verified.");
 HoldConfidencePoint humanLanguageSample = researchProfiles[1].Points
     .Last(point => !string.IsNullOrWhiteSpace(point.ActiveEvents));
 string operationalText = $"{humanLanguageSample.MainSupport} {humanLanguageSample.MainRisk} {humanLanguageSample.ActiveEvents}";
@@ -109,12 +170,13 @@ if (exactCalculationSample.Date != new DateTime(2026, 10, 19) ||
     throw new InvalidOperationException("The top-ten contribution ranking is incomplete or inconsistent.");
 Console.WriteLine("Top-ten contribution ranking: 9 non-zero contributions, ordered by absolute influence, verified.");
 string researchHelp = BreezeResearchHelp.BuildHtml();
-if (BreezeRuleCatalog.Current.Rules.Count != 76 ||
-    BreezeRuleCatalog.Current.Rules.Select(rule => rule.Number).Distinct().Count() != 76 ||
+if (BreezeRuleCatalog.Current.Rules.Count != 77 ||
+    BreezeRuleCatalog.Current.Rules.Select(rule => rule.Number).Distinct().Count() != 77 ||
     BreezeRuleCatalog.Current.ById("R03").SoftWeight != 15 ||
     BreezeRuleCatalog.Current.ById("Z02").HardWeight != 5)
     throw new InvalidOperationException("BreezeRules.json was not loaded or validated correctly.");
-if (!researchHelp.Contains("Полный каталог 87 вычисляемых состояний", StringComparison.Ordinal) ||
+if (!researchHelp.Contains("Полный каталог 88 вычисляемых состояний", StringComparison.Ordinal) ||
+    !researchHelp.Contains("Ступенчатое окно разворота VXN", StringComparison.Ordinal) ||
     !researchHelp.Contains("T04_6", StringComparison.Ordinal) || !researchHelp.Contains("T03_1B", StringComparison.Ordinal) ||
     !researchHelp.Contains("Единый каталог правил", StringComparison.Ordinal) ||
     !researchHelp.Contains("TorchSharp, п.п.", StringComparison.Ordinal) ||

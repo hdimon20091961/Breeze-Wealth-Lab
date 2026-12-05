@@ -11,7 +11,7 @@ internal enum ResearchCalculationFailure
 }
 
 /// <summary>
-/// Adapter between the autonomous 76-event research model and the Breeze UI.
+/// Adapter between the autonomous 77-event research model and the Breeze UI.
 /// The calculation itself is compiled from the same source as the standalone
 /// Wealth-Lab strategy, so the DLL cannot silently drift to a different rule.
 /// </summary>
@@ -22,6 +22,7 @@ internal static class ResearchHoldConfidenceCalculator
     private const double BiasPct = 50.0;
 
     public static bool TryCalculate(int profile, NasdaqRepairSeries? repairSeries,
+        VxnReversalSeries? vxnSeries,
         out HoldConfidenceSeries series, out string error,
         out ResearchCalculationFailure failure)
     {
@@ -33,6 +34,9 @@ internal static class ResearchHoldConfidenceCalculator
             IReadOnlyDictionary<DateTime, NasdaqRepairPoint> repairByDate = repairSeries?.Points
                 .ToDictionary(point => point.Date.Date)
                 ?? new Dictionary<DateTime, NasdaqRepairPoint>();
+            IReadOnlyDictionary<DateTime, VxnReversalPoint> vxnByDate = vxnSeries?.Points
+                .ToDictionary(point => point.Date.Date)
+                ?? new Dictionary<DateTime, VxnReversalPoint>();
             var points = new List<HoldConfidencePoint>(rows.Count);
             for (int i = 0; i < rows.Count; i++)
             {
@@ -42,6 +46,8 @@ internal static class ResearchHoldConfidenceCalculator
                 repairByDate.TryGetValue(row.Date.Date, out NasdaqRepairPoint? repairPoint);
                 M.ApplyNasdaqRepair(row, repairPoint?.ActiveStage != NasdaqRepairStage.None,
                     repairPoint?.BarsSinceSignal ?? -1);
+                vxnByDate.TryGetValue(row.Date.Date, out VxnReversalPoint? vxnPoint);
+                M.ApplyVxnReversal(row, vxnPoint?.ScoreValue ?? 0.0);
                 double value = M.ScoreRow(row, weights, BiasPct);
                 var contributions = M.Features
                     .Select((feature, index) => new Contribution(
@@ -80,7 +86,7 @@ internal static class ResearchHoldConfidenceCalculator
                     NegativeState(row, weights, "T", "E", "P", "V", "C"),
                     $"{HumanLanguage.Profile(profileName)} модель: оценка {value:F1} балла из 100; " +
                     $"положительный фактор — {support}; отрицательный фактор — {risk}." +
-                    DescribeNasdaqRepair(repairPoint),
+                    DescribeNasdaqRepair(repairPoint) + DescribeVxn(vxnPoint),
                     profileName,
                     support,
                     risk,
@@ -126,6 +132,23 @@ internal static class ResearchHoldConfidenceCalculator
             _ => "активно окно D65–96: +5,0 балла Rules1"
         };
         return $" Nasdaq Repair начался {point.SignalDate:yyyy-MM-dd}; день {day} из 96. {contribution}.";
+    }
+
+    private static string DescribeVxn(VxnReversalPoint? point)
+    {
+        if (point is null)
+            return " VXN неизвестен: новый сигнал определить нельзя, вклад B16 в Rules1 равен 0.";
+        if (!point.IsActive)
+            return point.IsKnown
+                ? string.Empty
+                : " VXN неизвестен: новый сигнал определить нельзя, вклад B16 в Rules1 равен 0.";
+        string missing = point.IsKnown
+            ? string.Empty
+            : " Текущее значение VXN не поступило, но подтверждённое событие не отменяется.";
+        return $" Активно окно разворота VXN: день {point.ActiveAge + 1} из " +
+               $"{VxnReversalCalculator.ActiveSessions}, вклад " +
+               $"+{point.ScoreValue * VxnReversalCalculator.Rules1Weight:F0} баллов Rules1; " +
+               $"{VxnReversalCalculator.DrawdownZoneText(point.SignalQqqDrawdownPercent)}.{missing}";
     }
 
     private static string DescribeContribution(Contribution? item, bool support)

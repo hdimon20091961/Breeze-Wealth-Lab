@@ -16,6 +16,12 @@ internal static class Program
     const BindingFlags Private=BindingFlags.NonPublic|BindingFlags.Instance;
     [STAThread] static void Main(string[] args)
     {
+        if (string.Equals(Environment.GetEnvironmentVariable("BREEZE_ONLY_CHANDELIER_TEST"), "1",
+                StringComparison.Ordinal))
+        {
+            CheckChandelierSimulation();
+            return;
+        }
         AssemblyLoadContext.Default.Resolving += (_,name) =>
         {
             string file=Path.Combine(@"C:\Program Files\Quantacula, LLC\WealthLab 8",name.Name+".dll");
@@ -63,6 +69,65 @@ internal static class Program
         app.Resources["BlueBackground"]=Brushes.White;
         app.Resources["ContainerBackground"]=Brushes.White;
         var surface=new BreezeWindow();
+        var readinessSpy=new WealthLab.Core.BarHistory("SPY",WealthLab.Core.HistoryScale.Daily);
+        var readinessHighs=new WealthLab.Core.BarHistory("$NASDAQ_NEWHI",WealthLab.Core.HistoryScale.Daily);
+        var readinessLows=new WealthLab.Core.BarHistory("$NASDAQ_NEWLO",WealthLab.Core.HistoryScale.Daily);
+        var readinessExternal=new WealthLab.Core.BarHistory("EXTERNAL",WealthLab.Core.HistoryScale.Daily);
+        DateTime readinessFirst=new(2026,12,1),readinessSecond=new(2026,12,2);
+        foreach(var history in new[]{readinessSpy,readinessHighs,readinessLows,readinessExternal})
+            history.Add(readinessFirst,1,1,1,1,1);
+        readinessSpy.Add(readinessSecond,1,1,1,1,1);
+        readinessExternal.Add(readinessSecond,1,1,1,1,1);
+        MethodInfo breadthFreshnessMethod=typeof(BreezeWindow).GetMethod(
+            "EvaluateNasdaqBreadthFreshness",BindingFlags.NonPublic|BindingFlags.Static)!;
+        object breadthFreshness=breadthFreshnessMethod.Invoke(null,[readinessSpy,readinessHighs,readinessLows])!;
+        Check(!(bool)breadthFreshness.GetType().GetProperty("IsCurrent")!.GetValue(breadthFreshness)! &&
+              ((string)breadthFreshness.GetType().GetProperty("Message")!.GetValue(breadthFreshness)!)
+                  .Contains("Trading Ensemble и Contango не блокируются"),
+            "Stale Nasdaq High/Low must produce a separate non-blocking breadth warning");
+        MethodInfo tradingReadinessMethod=typeof(BreezeWindow).GetMethod(
+            "EvaluateTradingInputReadiness",BindingFlags.NonPublic|BindingFlags.Static)!;
+        var currentTradingInputs=new (string Name,WealthLab.Core.BarHistory History,int MaximumCalendarLagDays)[]
+        {
+            ("EXTERNAL",readinessExternal,0)
+        };
+        object tradingReadiness=tradingReadinessMethod.Invoke(null,[readinessSpy,currentTradingInputs])!;
+        Check((bool)tradingReadiness.GetType().GetProperty("IsReady")!.GetValue(tradingReadiness)!,
+            "Stale Nasdaq High/Low must not block otherwise-current Trading Ensemble inputs");
+        Set(surface,"_nasdaqBreadthFreshness",breadthFreshness);
+        Set(surface,"_nasdaqNewHighDates",new HashSet<DateTime>{readinessFirst});
+        Set(surface,"_nasdaqNewLowDates",new HashSet<DateTime>{readinessFirst});
+        Type readinessProgressType=typeof(BreezeWindow).Assembly.GetType("BreezeVL.BreadthProgressLevel")!;
+        typeof(BreezeWindow).GetMethod("SetStatus",Private)!.Invoke(
+            surface,["Models ready",Enum.Parse(readinessProgressType,"Normal")]);
+        var readinessStatus=Field<TextBlock>(surface,"StatusText");
+        var readinessToolTip=(ToolTip)readinessStatus.ToolTip;
+        var readinessToolTipPanel=(StackPanel)readinessToolTip.Content;
+        var redFreshnessText=(TextBlock)readinessToolTipPanel.Children[0];
+        Check(redFreshnessText.Foreground?.ToString()==Brushes.Red.ToString() &&
+              redFreshnessText.FontWeight==FontWeights.Bold &&
+              redFreshnessText.Text.Contains("New Highs 2026-12-01") &&
+              redFreshnessText.Text.Contains("New Lows 2026-12-01"),
+            "The shared status tooltip must place stale Nasdaq inputs first in red bold text");
+        Call(surface,"UpdateFuzzyDataFreshnessWarning",readinessSecond);
+        var fuzzyFreshnessBorder=Field<Border>(surface,"FuzzyDataFreshnessWarningBorder");
+        var fuzzyFreshnessText=Field<TextBlock>(surface,"FuzzyDataFreshnessWarningText");
+        Check(fuzzyFreshnessBorder.Visibility==Visibility.Visible &&
+              fuzzyFreshnessText.Foreground?.ToString()==new SolidColorBrush(Color.FromRgb(198,40,40)).ToString() &&
+              fuzzyFreshnessText.Text.StartsWith("НЕПОЛНЫЕ ДАННЫЕ НА 2026-12-02") &&
+              fuzzyFreshnessText.Text.Contains("нельзя полностью доверять"),
+            "Phase Map must show a red date-specific warning above Rules1/Rules2 when breadth inputs are missing");
+        Call(surface,"UpdateFuzzyDataFreshnessWarning",readinessFirst);
+        Check(fuzzyFreshnessBorder.Visibility==Visibility.Collapsed,
+            "Phase Map freshness warning must disappear on a date with complete Nasdaq inputs");
+        readinessHighs.Add(readinessSecond,1,1,1,1,1);
+        readinessLows.Add(readinessSecond,1,1,1,1,1);
+        object currentBreadthFreshness=breadthFreshnessMethod.Invoke(
+            null,[readinessSpy,readinessHighs,readinessLows])!;
+        Set(surface,"_nasdaqBreadthFreshness",currentBreadthFreshness);
+        Set(surface,"_nasdaqNewHighDates",new HashSet<DateTime>{readinessFirst,readinessSecond});
+        Set(surface,"_nasdaqNewLowDates",new HashSet<DateTime>{readinessFirst,readinessSecond});
+        Console.WriteLine("Nasdaq High/Low freshness is reported separately and does not block Trading Ensemble or Contango.");
         var dynamicVisibleBars=Field<TextBox>(surface,"VisibleBarsText");
         var dynamicPerformanceBars=Field<TextBlock>(surface,"TradingPerformanceBarsText");
         dynamicVisibleBars.Text="3017";
@@ -92,7 +157,7 @@ internal static class Program
         var sp200=Breadth("S&P200",200,p=>p.B200);var nasdaq=Breadth("Nasdaq100",100,p=>p.N100);
         var technical=TechnicalIndicatorCalculator.Calculate(prices);
         var fuzzy=FuzzyMarketStateCalculator.Calculate(prices,sp50,sp100,sp200,nasdaq,technical);
-        Check(ResearchHoldConfidenceCalculator.TryCalculate(1,null,out var rules1,out var error,out _),error);
+        Check(ResearchHoldConfidenceCalculator.TryCalculate(1,null,null,out var rules1,out var error,out _),error);
         var rules2=Rules2HoldConfidenceCalculator.Calculate(Rules2HoldConfidenceCalculator.CalculateFeatures(inputs),1);
         Set(surface,"_rules1Confidence",rules1);Set(surface,"_rules2Confidence",rules2);
         Set(surface,"_fuzzyStates",fuzzy);Set(surface,"_technicalIndicators",technical);
@@ -338,8 +403,9 @@ internal static class Program
               ensembleDescription.Contains("Elman — 169: 4 индикатора — 100; 3 индикатора — 69") &&
               ensembleDescription.Contains("Состав: всего 900 моделей") &&
               ensembleDescription.Contains("Elman — 900: 4 индикатора — 500; 3 индикатора — 400") &&
-              ensembleDescription.StartsWith("TorchSharp for GPT / GPU · видеокарта\r\n",StringComparison.Ordinal) &&
-              !ensembleDescription.StartsWith("TorchSharp for GPT / GPU · видеокарта ·",StringComparison.Ordinal) &&
+              ensembleDescription.Contains("TorchSharp for GPT / GPU · видеокарта\r\n",StringComparison.Ordinal) &&
+              !ensembleDescription.Contains("TorchSharp for GPT / GPU · видеокарта ·",StringComparison.Ordinal) &&
+              ensembleDescription.Contains("Изменения активных децилей на следующую сессию не предполагаются") &&
               ensembleDescription.Contains("Последнее значение:") &&
               ensembleDescription.Contains('%') &&
               !ensembleDescription.Contains("Фактический состав:") &&
@@ -348,6 +414,38 @@ internal static class Program
               ensembleDescription.Contains("Ансамбль\tПрофит*\tПрофит с люстрой*\tStr%, 150 баров") &&
               ensembleDescription.Contains("* Период: 2018-07-15"),
             "Trading Ensemble report is incomplete: " + ensembleDescription);
+        IReadOnlyList<IReadOnlyList<double>> scenarioDeciles=Enumerable.Range(0,5)
+            .Select(scenario=>(IReadOnlyList<double>)Enumerable.Range(0,10)
+                .Select(decile=>decile==0?new[]{45.0,47.0,49.0,51.0,55.0}[scenario]:60.0)
+                .ToArray())
+            .ToArray();
+        var sensitivitySeries=new TradingEnsembleSeries("GPU-ZZ1",
+            new[]{new TradingEnsemblePoint(inputs[^1].Date,55.0,
+                new[]{49.0,60.0,60.0,60.0,60.0,60.0,60.0,60.0,60.0,60.0})},
+            new[]{new TradingForecastPoint(inputs[^1].Date.AddDays(1),
+                new[]{40.0,45.0,55.0,65.0,70.0},true,scenarioDeciles)},100);
+        Set(surface,"_tradingEnsembles",new Dictionary<string,TradingEnsembleSeries>
+        {
+            ["GPU-ZZ1"]=sensitivitySeries
+        });
+        MethodInfo sensitivityMethod=typeof(BreezeWindow).GetMethod(
+            "BuildTradingSensitivityCard",Private)!;
+        string SensitivityReport(TradingActiveMode mode)
+        {
+            object?[] parameters={new[]{"GPU-ZZ1"},mode,null};
+            sensitivityMethod.Invoke(surface,parameters);
+            return (string)parameters[2]!;
+        }
+        Check(SensitivityReport(TradingActiveMode.ProportionalEnsembles)
+                  .Contains("Изменения ансамблей 0–10 на следующую сессию") &&
+              SensitivityReport(TradingActiveMode.QuantumEnsembles)
+                  .Contains("Изменения ансамблей 0/10 на следующую сессию") &&
+              SensitivityReport(TradingActiveMode.IndependentDeciles)
+                  .Contains("+1%: добавится 1; уберётся 0; итог +1") &&
+              SensitivityReport(TradingActiveMode.IndependentDeciles)
+                  .Contains("+2%: добавится 1; уберётся 0; итог +1"),
+            "Next-session sensitivity card must follow all three trading modes");
+        Set(surface,"_tradingEnsembles",testSeries);
         var tradingAnalysisTitleBlock=Field<TextBlock>(surface,"TradingAnalysisTitle");
         Check(tradingAnalysisTitleBlock.TextWrapping==TextWrapping.Wrap &&
               tradingAnalysisTitleBlock.TextTrimming==TextTrimming.None,
@@ -604,10 +702,13 @@ internal static class Program
                   .All(hit=>Math.Abs(hit.RadiusX-12.0)<1e-9 && Math.Abs(hit.RadiusY-12.0)<1e-9),
             "Every executed chandelier cross must have a shared transparent 12-pixel hover target");
         var activeMode=Field<ComboBox>(surface,"TradingActiveMode");
-        Check(activeMode.SelectedIndex==1 &&
+        Check(activeMode.SelectedIndex==1 && Math.Abs(activeMode.Width-126.0)<1e-9 &&
               ((ComboBoxItem)activeMode.Items[0]).Content?.ToString()=="Ансамбли 0–10" &&
               ((ComboBoxItem)activeMode.Items[2]).Content?.ToString()=="Ансамбли 0/10",
-            "Trading mode combo must contain three modes with Active Deciles selected by default");
+            "Trading mode combo must be shortened and contain three modes with Active Deciles selected by default");
+        var copyTradingButton=Field<Button>(surface,"CopyTradingEnsemblesButton");
+        Check(VisualTreeHelper.GetParent(copyTradingButton) is WrapPanel,
+            "Trading report copy button must be in the top selector toolbar");
         foreach(string name in new[]{"TradingShowGpuZz1","TradingShowGpuZz2","TradingShowGpuZz3",
                     "TradingShowTorchZz1","TradingShowTorchZz2","TradingShowTorchZz1Jordan",
                     "TradingShowTorchZz2Jordan","TradingShowEncogZz1","TradingShowEncogZz2"})
@@ -831,6 +932,22 @@ internal static class Program
         Check((int)quantityMethod.Invoke(null,new object[]{quantityPoint with { EnsemblePercent=50.0 },quantumMode,600})! == 10 &&
               (int)quantityMethod.Invoke(null,new object[]{quantityPoint with { EnsemblePercent=49.9 },quantumMode,600})! == 0,
             "Quantum ensemble mode must switch all ten units at the 50% threshold");
+        var summedPackages=new List<(TradingEnsemblePoint Point,int ModelCount)>
+        {
+            (quantityPoint with { EnsemblePercent=0.0 },600),
+            (quantityPoint with { EnsemblePercent=100.0 },600),
+            (quantityPoint with { EnsemblePercent=100.0 },600)
+        };
+        (double Value,double Percentage)? proportionalMetrics=
+            BreezeWindow.TradingActiveMetrics(summedPackages,TradingActiveMode.ProportionalEnsembles);
+        (double Value,double Percentage)? quantumMetrics=
+            BreezeWindow.TradingActiveMetrics(summedPackages,TradingActiveMode.QuantumEnsembles);
+        Check(proportionalMetrics.HasValue && quantumMetrics.HasValue &&
+              Math.Abs(proportionalMetrics.Value.Value-20.0)<1e-9 &&
+              Math.Abs(quantumMetrics.Value.Value-20.0)<1e-9 &&
+              Math.Abs(proportionalMetrics.Value.Percentage-200.0/3.0)<1e-9 &&
+              Math.Abs(quantumMetrics.Value.Percentage-200.0/3.0)<1e-9,
+            "Both ensemble modes must sum package positions and retain percentage of the combined maximum");
         CheckChandelierSimulation();
         CheckRealEnsembleProfit(root);
         Frame("ensemble_active_ensembles",1500,920,ensembles);
@@ -843,12 +960,12 @@ internal static class Program
             surface,"_tradingActualActivePositions");
         lastActual=actualPositions[lastTradingDate];
         Check(canvas.Children.OfType<TextBlock>().Any(t=>t.Text==
-                  $"С люстрой: {lastActual.Value:0.0} ({lastActual.Percentage:0.0}%)" &&
+                  $"С люстрой: {lastActual.Value:0} ({lastActual.Percentage:0.0}%)" &&
                   t.Foreground?.ToString()==Brushes.DarkBlue.ToString()) &&
               canvas.Children.OfType<TextBlock>().Any(t=>t.Text==
-                  $"Без люстры: {lastTarget.Value:0.0} ({lastTarget.Percentage:0.0}%)" &&
+                  $"Без люстры: {lastTarget.Value:0} ({lastTarget.Percentage:0.0}%)" &&
                   t.Foreground?.ToString()==Brushes.DarkOrange.ToString()),
-            "Ensemble mode must show both mean 0..10 positions");
+            "Ensemble mode must show both summed positions");
         Check(Field<TextBlock>(surface,"TradingAnalysisTitle").Text.Contains(
                   "Состояние активных ансамблей"),
             "Proportional mode must retain the current stop-plan heading");
@@ -862,12 +979,12 @@ internal static class Program
         lastActual=actualPositions[lastTradingDate];
         Check(canvas.Children.OfType<TextBlock>().Any(t=>t.Text=="Active Ensembles 0/10") &&
               canvas.Children.OfType<TextBlock>().Any(t=>t.Text==
-                  $"С люстрой: {lastActual.Value:0.0} ({lastActual.Percentage:0.0}%)" &&
+                   $"С люстрой: {lastActual.Value:0} ({lastActual.Percentage:0.0}%)" &&
                   t.Foreground?.ToString()==Brushes.DarkBlue.ToString()) &&
               canvas.Children.OfType<TextBlock>().Any(t=>t.Text==
-                  $"Без люстры: {lastTarget.Value:0.0} ({lastTarget.Percentage:0.0}%)" &&
+                   $"Без люстры: {lastTarget.Value:0} ({lastTarget.Percentage:0.0}%)" &&
                   t.Foreground?.ToString()==Brushes.DarkOrange.ToString()),
-            "Quantum mode must show actual and no-chandelier averaged 0/10 positions");
+            "Quantum mode must show actual and no-chandelier summed 0/10 positions");
         Check(Field<string>(surface,"_tradingAnalysisReportText").Contains("квантовая позиция 0/10 по порогу 50%"),
             "Efficiency report did not switch to quantum ensemble trading");
         TextBlock quantumModeText=Field<StackPanel>(surface,"TradingAnalysisCards")
@@ -1054,6 +1171,28 @@ internal static class Program
                     BreezeWindow.TradingDesiredQuantity(point,mode,noStopSeries.ModelCount)),
                 $"Protected targets must equal raw same-date signals without stop/re-entry events in {mode}");
         }
+        var reductionPrices=Enumerable.Range(0,4).Select(index=>
+            new PricePoint(first.AddDays(index),100+index,101+index,100+index,101+index,1)).ToArray();
+        double[][] reductionDeciles=
+        [
+            Enumerable.Repeat(60.0,10).ToArray(),
+            Enumerable.Range(0,10).Select(index=>index<9?60.0:40.0).ToArray(),
+            Enumerable.Range(0,10).Select(index=>index<7?60.0:40.0).ToArray(),
+            Enumerable.Range(0,10).Select(index=>index<7?60.0:40.0).ToArray()
+        ];
+        var reductionSeries=new TradingEnsembleSeries("reductions",
+            reductionPrices.Select((price,index)=>new TradingEnsemblePoint(
+                price.Date,reductionDeciles[index].Average(),reductionDeciles[index])).ToArray(),
+            Array.Empty<TradingForecastPoint>(),10);
+        TradingChandelierResult reductions=TradingChandelierSimulation.Run(
+            reductionPrices,reductionSeries,0,3,TradingActiveMode.IndependentDeciles,3000);
+        Check(reductions.HeldQuantityByDate[reductionPrices[1].Date]==10 &&
+              reductions.HeldQuantityByDate[reductionPrices[2].Date]==9 &&
+              reductions.HeldQuantityByDate[reductionPrices[3].Date]==7,
+            "Normal reductions must execute at the following opening");
+        Check(reductions.StopsByDate[reductionPrices[2].Date].Count==9 &&
+              reductions.StopsByDate[reductionPrices[3].Date].Count==7,
+            "Normal reductions must preserve chandelier orders for every remaining lot");
         Console.WriteLine("Chandelier simulation: 3.75% rising stop, gap execution and one-bar re-entry delay passed.");
     }
 

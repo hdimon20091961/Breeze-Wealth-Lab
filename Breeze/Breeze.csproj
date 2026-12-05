@@ -11,7 +11,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>Breeze</AssemblyName>
     <RootNamespace>BreezeVL</RootNamespace>
-    <Version>0.12.0</Version>
+    <Version>0.12.3</Version>
     <DefineConstants>$(DefineConstants);EVENT_MODEL_TEST</DefineConstants>
     <WealthLabInstallDir Condition="'$(WealthLabInstallDir)' == ''">C:\Program Files\Quantacula, LLC\WealthLab 8</WealthLabInstallDir>
   </PropertyGroup>
@@ -66,7 +66,7 @@
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
     <!-- The DLL and the standalone Wealth-Lab strategy compile the same
-         76-event model. EVENT_MODEL_TEST excludes only the strategy shell. -->
+         77-event model. EVENT_MODEL_TEST excludes only the strategy shell. -->
     <Compile Include="../Breeze.Strategies/BreezeHoldPositionStrategy_new.cs"
              Link="Research/BreezeHoldPositionEventModel.cs" />
   </ItemGroup>

@@ -17,6 +17,10 @@
       <HintPath>$(WealthLabInstallDir)\WealthLab.Core.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="WealthLab.DataExtensions">
+      <HintPath>$(WealthLabInstallDir)\WealthLab.DataExtensions.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="WealthLab.AdvancedSmoothers">
       <HintPath>$(WealthLabInstallDir)\WealthLab.AdvancedSmoothers.dll</HintPath>
       <Private>false</Private>

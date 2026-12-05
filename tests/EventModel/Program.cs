@@ -16,9 +16,9 @@ var researchWeights = M.Features.Select(f => M.ResearchWeight(f.Id)).ToArray();
 var searchWeights = M.SearchIndexes.Select(i=>M.ResearchWeight(M.Features[i].Id)).ToArray();
 var scores = M.Score(rows, weights, 50, 1);
 var researchScores = M.Score(rows, researchWeights, 50, 1);
-Check(M.Features.Length == 76, "76 market cards");
-Check(M.Features.Select(x => x.Id).Distinct().Count() == 76, "unique IDs");
-Check(M.SearchIndexes.Length == 36, "36 non-zero jointly optimized weights");
+Check(M.Features.Length == 77, "77 market cards");
+Check(M.Features.Select(x => x.Id).Distinct().Count() == 77, "unique IDs");
+Check(M.SearchIndexes.Length == 37, "37 non-zero jointly optimized weights");
 Check(M.SearchIndexes.All(i=>M.ResearchWeight(M.Features[i].Id)!=0), "joint search contains only non-zero balanced weights");
 Check(M.Features.Where(f=>!M.IsSearch(f.Id)).All(f=>M.ResearchWeight(f.Id)==0), "all zero weights remain fixed outside optimizer");
 var softWeights=M.PresetWeights(0); var standardWeights=M.PresetWeights(1); var strongWeights=M.PresetWeights(2);
@@ -35,6 +35,21 @@ Check(repairIndex>=0&&new[]{softWeights,standardWeights,strongWeights}.All(w=>w[
 Check(M.NasdaqRepairDelayedValue(true,47)==0&&M.NasdaqRepairDelayedValue(true,48)==1&&
       Math.Abs(M.NasdaqRepairDelayedValue(true,64)-2.0/3.0)<1e-12&&M.NasdaqRepairDelayedValue(true,96)==0,
       "Nasdaq Repair delayed age boundaries");
+int vxnIndex=Array.FindIndex(M.Features,f=>f.Id=="B16");
+Check(vxnIndex>=0&&new[]{softWeights,standardWeights,strongWeights}.All(w=>w[vxnIndex]==10),
+      "VXN reversal has the selected +10 Rules1 weight");
+var vxnAdapterRow=new M.Row { Ready=true };
+foreach(var feature in M.Features)vxnAdapterRow.Values[feature.Id]=0;
+M.ApplyVxnReversal(vxnAdapterRow,1.0);
+Check(vxnAdapterRow.Get("B16")==1,"full VXN lifecycle injects one");
+M.ApplyVxnReversal(vxnAdapterRow,0.8);
+Check(vxnAdapterRow.Get("B16")==0.8,"fading VXN lifecycle injects 0.8");
+M.ApplyVxnReversal(vxnAdapterRow,0.5);
+Check(vxnAdapterRow.Get("B16")==0.5,"weak-zone full VXN lifecycle injects 0.5");
+M.ApplyVxnReversal(vxnAdapterRow,0.4);
+Check(vxnAdapterRow.Get("B16")==0.4,"weak-zone fading VXN lifecycle injects 0.4");
+M.ApplyVxnReversal(vxnAdapterRow,0.0);
+Check(vxnAdapterRow.Get("B16")==0,"inactive VXN lifecycle injects zero");
 Check(rows.Single(r=>r.Date==new DateTime(2025,4,17)).Get("U03")==1,"Good Friday SPX expiration adjusts to Thursday");
 // A rolling twelve-year export changes its endpoints; 144 is not a stable
 // invariant. Check every completed monthly expiry against the loaded calendar.
@@ -85,7 +100,8 @@ hand.Values["T01"]=1; hand.Values["V01"]=-1; hand.Values["C08"]=1;
 Equal(M.Score(new[]{hand},weights,50,1)[0],40,"independent hand score");
 var catalog = JsonDocument.Parse(File.ReadAllText("docs/event-catalog-v1/catalog_source.json"));
 var ids = catalog.RootElement.GetProperty("events").EnumerateArray().Where(x=>x[2].GetString()!="execution").Select(x=>x[0].GetString()).ToHashSet();
-Check(ids.Append("B15").ToHashSet().SetEquals(M.Features.Select(f=>f.Id)), "catalog coverage plus Nasdaq Repair B15");
+Check(ids.Append("B15").Append("B16").ToHashSet().SetEquals(M.Features.Select(f=>f.Id)),
+    "catalog coverage plus lifecycle factors B15/B16");
 foreach (int size in new[] { 1, 10, 20 })
 {
     Check(M.Contracts(0,size)==0 && M.Contracts(100,size)==size,"endpoint quantities");
@@ -100,7 +116,7 @@ foreach (int i in Enumerable.Range(0,rows.Count).Where(i=>rows[i].Ready))
     Equal(flat[i],37,"zero weights => bias");
     Check(scores[i]>=0 && scores[i]<=100,"score bounds");
     Equal(M.ScoreRow(rows[i],weights,50),scores[i],"Execute-cycle score equals vector score");
-    Equal(M.ScoreRowFast(rows[i],searchWeights,50),researchScores[i],"36-weight fast Execute score equals research full score");
+    Equal(M.ScoreRowFast(rows[i],searchWeights,50),researchScores[i],"37-weight fast Execute score equals research full score");
     foreach (var f in M.Features) Check(double.IsFinite(rows[i].Get(f.Id)),"all features finite");
 }
 // Append-future invariance: recompute from independently loaded prefixes.
@@ -160,4 +176,4 @@ for(int i=0;i<rows.Count;i++)writer.WriteLine(JsonSerializer.Serialize(new {
     features=rows[i].Values.ToDictionary(x=>x.Key,x=>double.IsFinite(x.Value)?(double?)x.Value:null),
     details=rows[i].Details.ToDictionary(x=>x.Key,x=>double.IsFinite(x.Value)?(double?)x.Value:null)
 }));
-Console.WriteLine($"PASS: {checks} checks; {active.Length}/{rows.Count} usable rows; 76 features; Soft/Standard/Hard alpha.13 presets validated. Report: {output}");
+Console.WriteLine($"PASS: {checks} checks; {active.Length}/{rows.Count} usable rows; 77 features; Soft/Standard/Hard alpha.13 presets validated. Report: {output}");

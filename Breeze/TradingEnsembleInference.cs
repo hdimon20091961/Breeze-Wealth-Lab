@@ -137,7 +137,8 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
                 double[] forecast = RunModel(modelFile, bars.Count, features, parameters, forecastFeatures,
                     firstForecastOrigin, modelForecastCounts, cancellationToken);
                 models.Add(CreateModelForecast(
-                    Path.GetFileName(modelFile), parameters.NetworkType, features.StartIndex, forecast));
+                    Path.GetFileName(modelFile), parameters.NetworkType, features.StartIndex, forecast,
+                    modelForecastCounts));
                 MergeForecastCounts(forecastCounts, modelForecastCounts);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -182,7 +183,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
                 double[] values = RunTorchModel(modelFile, bars.Count, features, parameters,
                     forecastFeatures, firstForecastOrigin, modelForecastCounts, cancellationToken);
                 models.Add(CreateModelForecast(
-                    Path.GetFileName(modelFile), 1, features.StartIndex, values));
+                    Path.GetFileName(modelFile), 1, features.StartIndex, values, modelForecastCounts));
                 MergeForecastCounts(forecastCounts, modelForecastCounts);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -226,7 +227,8 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
                 double[] values = RunEncogModel(modelFile, bars.Count, features, parameters,
                     forecastFeatures, firstForecastOrigin, modelForecastCounts, cancellationToken);
                 models.Add(CreateModelForecast(
-                    Path.GetFileName(iniFile), parameters.NetworkType, features.StartIndex, values));
+                    Path.GetFileName(iniFile), parameters.NetworkType, features.StartIndex, values,
+                    modelForecastCounts));
                 MergeForecastCounts(forecastCounts, modelForecastCounts);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -277,11 +279,30 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
             {
                 int row = origin - firstForecastOrigin;
                 var scenarios = new double[5];
+                var scenarioDeciles = new IReadOnlyList<double>[5];
                 for (int scenario = 0; scenario < scenarios.Length; scenario++)
+                {
                     scenarios[scenario] = 100.0 * forecastCounts[row, scenario] / models.Count;
+                    var sums = new double[10];
+                    for (int modelIndex = 0; modelIndex < sorted.Count; modelIndex++)
+                    {
+                        double[,]? modelScenarios = sorted[modelIndex].ScenarioValues;
+                        if (modelScenarios is null || row >= modelScenarios.GetLength(0) ||
+                            scenario >= modelScenarios.GetLength(1))
+                            continue;
+                        int group = Math.Min(9, (int)(modelIndex * 10.0 / sorted.Count));
+                        sums[group] += modelScenarios[row, scenario];
+                    }
+                    var decileValues = new double[10];
+                    for (int group = 0; group < decileValues.Length; group++)
+                        decileValues[group] = counts[group] == 0
+                            ? double.NaN
+                            : 100.0 * sums[group] / counts[group];
+                    scenarioDeciles[scenario] = decileValues;
+                }
                 bool next = origin == bars.Count - 1;
                 DateTime date = next ? NextTradingDate(bars.DateTimes[origin].Date) : bars.DateTimes[origin + 1].Date;
-                forecasts.Add(new TradingForecastPoint(date, scenarios, next));
+                forecasts.Add(new TradingForecastPoint(date, scenarios, next, scenarioDeciles));
             }
         IReadOnlyDictionary<int, int> architectureCounts = models
             .GroupBy(model => model.NetworkType)
@@ -825,7 +846,8 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
     }
 
     private static ModelForecast CreateModelForecast(
-        string fileName, int networkType, int startIndex, double[] values) =>
+        string fileName, int networkType, int startIndex, double[] values,
+        double[,]? scenarioValues) =>
         new(
             fileName,
             ParseModelMetric(fileName, "Bench", double.NegativeInfinity),
@@ -835,7 +857,8 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
             networkType,
             ParseIndicatorCount(fileName),
             startIndex,
-            values);
+            values,
+            scenarioValues);
 
     private static int ParseIndicatorCount(string fileName)
     {
@@ -859,7 +882,8 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
     private sealed record FeatureSet(Dictionary<string, TimeSeries> Map, int StartIndex);
     private sealed record ModelForecast(
         string FileName, double Bench, double Penalty, double Deals, double Test,
-        int NetworkType, int IndicatorCount, int StartIndex, double[] Values);
+        int NetworkType, int IndicatorCount, int StartIndex, double[] Values,
+        double[,]? ScenarioValues);
     private sealed record ModelParameters(
         int NetworkType, int ContextMode, double Level, int CalculationMethod,
         int InputGradations, int ValidationWithoutGradation,

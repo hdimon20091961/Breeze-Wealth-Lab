@@ -151,6 +151,7 @@ try {
             NasdaqRepairAnalysisRatio = 0.25
             NasdaqRepairShowSpy = $true
             NasdaqRepairShowQqq = $false
+            NasdaqRepairMode = 'Repair'
             SentimentTopRatio = 0.6666666667
             MarketSetupAnalysisRatio = 0.42
             MarketSetupTopRatio = 0.6666666667

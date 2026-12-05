@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Rules1_VXN_ResearchStrategy.cs" Link="Strategy.cs" />
+    <Reference Include="WealthLab.Core" HintPath="C:\Program Files\Quantacula, LLC\WealthLab 8\WealthLab.Core.dll" Private="false" />
+    <Reference Include="Breeze" HintPath="C:\Program Files\Quantacula, LLC\WealthLab 8\Breeze.dll" Private="false" />
+  </ItemGroup>
+</Project>

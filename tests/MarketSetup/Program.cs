@@ -94,7 +94,7 @@ Console.WriteLine("Indicator checks passed: Aroon, DI/AGC, correlations, both My
 ChartRenderingCheck.Run(series, Path.GetFullPath(args.ElementAtOrDefault(0) ?? "tests/outputs/market-setup"));
 
 Check(MarketSetupDataLoader.TryLoad("Rules1", out MarketSetupSeries setups, out string error), error);
-Check(BreezeRuleCatalog.Current.Rules.Count == 76, "All seventy-six Rules1 rules must remain available");
+Check(BreezeRuleCatalog.Current.Rules.Count == 77, "All seventy-seven Rules1 rules must remain available");
 BreezeRuleEntry firstRule = BreezeRuleCatalog.Current.Rules[0];
 Check(!(firstRule with { SoftWeight = 0, StandardWeight = 0, HardWeight = 0 }).IsActiveInBreeze,
     "Zero-weight rules must be excluded by the Active filter");
@@ -107,9 +107,9 @@ Check(titanicDescription.StartsWith("Soft: -5; Standard: -5; Hard: -5.\n") &&
       !titanicDescription.Contains("Веса Breeze") && !titanicDescription.Contains("Мягкий") &&
       !titanicDescription.Contains("Правило №"),
     "Weights must replace the removed rule-number/type line, with Phase Map profile names and no duplicate section");
-Console.WriteLine($"Active rules: {BreezeRuleCatalog.Current.Rules.Count(rule => rule.IsActiveInBreeze)} / 76; profile labels and weight placement verified.");
+Console.WriteLine($"Active rules: {BreezeRuleCatalog.Current.Rules.Count(rule => rule.IsActiveInBreeze)} / 77; profile labels and weight placement verified.");
 BreezeMarketCatalogSet catalog = BreezeMarketCatalog.Current;
-Check(catalog.Entries.Count == 150 && catalog.RuntimeCount == 87 && catalog.RuntimeActive == 33 &&
+Check(catalog.Entries.Count == 151 && catalog.RuntimeCount == 88 && catalog.RuntimeActive == 34 &&
       catalog.AcceptedSelected == 77 && catalog.AcceptedNonzero == 34,
     "The UI must distinguish all research entries, runtime rules and the accepted research model");
 foreach (string id in new[] { "VB01", "VB08", "PH01", "PH06", "PX01", "PX02", "ST01", "ST24", "EN01", "S1-G01" })
@@ -130,8 +130,8 @@ foreach (string id in Enumerable.Range(9, 8).Select(number => $"V{number:00}"))
     Check(entry.Family == "VIX и форма срочной кривой" && !string.IsNullOrWhiteSpace(entry.Definition),
         $"Contango 2 catalogue event {id} must retain its family and definition");
 }
-Console.WriteLine("Complete catalogue passed: 150 entries, including V09-V16; 87 runtime, 76 frozen scoring features, 77 accepted/34 nonzero.");
-Check(BreezeRuleCatalog.Current.AdditionalStates.Count==11 && BreezeRuleCatalog.Current.AllRules.Count==87,"All eleven EMA display states must be enabled");
+Console.WriteLine("Complete catalogue passed: 151 entries, including V09-V16 and B16; 88 runtime, 77 frozen scoring features, 77 accepted/34 nonzero.");
+Check(BreezeRuleCatalog.Current.AdditionalStates.Count==11 && BreezeRuleCatalog.Current.AllRules.Count==88,"All eleven EMA display states must be enabled");
 var modelRows=M.LoadCached(@"D:\fear_greed_close\Breeze",@"D:\fear_greed_close\vix_term_structure.csv");
 int bearAge=0;
 for(int i=1;i<modelRows.Count;i++)
@@ -192,7 +192,7 @@ foreach (MarketSetupPoint point in setups.Points.Where(point => point.Value("U01
     Check(point.Detail("U01.previous_exit_age") is >= 5 and <= 15 && point.Detail("U01.renewed_saturation") > 0,
         "U01 explanation must match causal detector conditions");
 }
-Console.WriteLine($"Rule checks passed: {setups.Points.Count} dates, 76 Russian descriptions, T02 video reference, U01 sequence marks.");
+Console.WriteLine($"Rule checks passed: {setups.Points.Count} dates, 77 Russian descriptions, T02 video reference, U01 sequence marks.");
 Check(Rules2MarketCatalog.Current.Entries.Count==11 && Rules2MarketCatalog.Current.RuntimeActive==9,
     "Rules2 Market Setup must expose all 11 real factors and 9 nonzero-weight factors");
 Check(MarketSetupDataLoader.TryLoad("Rules2",out MarketSetupSeries rules2Setups,out string rules2Error),rules2Error);

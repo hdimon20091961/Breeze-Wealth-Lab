@@ -132,13 +132,11 @@ internal static class TradingChandelierSimulation
             // opening after today's stops and re-entry lock have been applied.
             protectedTargetBySignalDate[bar.Date.Date] = scheduledTarget;
 
-            // The reference strategy suppresses next-bar chandelier orders when
-            // it has already submitted a normal market reduction.
-            bool placeStops = lots.Count <= desired;
+            // Arm every currently held lot after the close.  If the next open
+            // normally reduces the position, the excess lots are removed first;
+            // the remaining lots keep these already-known protective orders.
             foreach (Lot lot in lots)
-                lot.StopForBar = placeStops
-                    ? lot.HighestHigh * (1.0 - StopPercent / 100.0)
-                    : double.NaN;
+                lot.StopForBar = lot.HighestHigh * (1.0 - StopPercent / 100.0);
 
             if (index == endIndex)
             {

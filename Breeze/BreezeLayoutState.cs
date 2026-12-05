@@ -38,6 +38,7 @@ internal sealed class BreezeLayoutState
     public bool NasdaqRepairShowQqq { get; set; }
     public bool NasdaqRepairShowEma { get; set; }
     public bool NasdaqRepairUseFirst70 { get; set; } = true;
+    public string NasdaqRepairMode { get; set; } = "Repair";
     public double SentimentTopRatio { get; set; } = 2.0 / 3.0;
     public double MarketSetupAnalysisRatio { get; set; } = 0.42;
     public double MarketSetupTopRatio { get; set; } = 2.0 / 3.0;

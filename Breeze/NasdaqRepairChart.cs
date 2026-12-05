@@ -1,11 +1,19 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace BreezeVL;
+
+internal enum NasdaqRepairViewMode
+{
+    Repair,
+    VxnReversal
+}
 
 internal sealed class NasdaqRepairChart : Border
 {
@@ -15,6 +23,8 @@ internal sealed class NasdaqRepairChart : Border
     private IReadOnlyDictionary<DateTime, EmaValues> _spyEma = new Dictionary<DateTime, EmaValues>();
     private IReadOnlyDictionary<DateTime, EmaValues> _qqqEma = new Dictionary<DateTime, EmaValues>();
     private NasdaqRepairSeries? _series;
+    private VxnReversalSeries? _vxnSeries;
+    private NasdaqRepairViewMode _mode;
     private bool _showSpy = true;
     private bool _showQqq;
     private bool _showEma;
@@ -25,6 +35,7 @@ internal sealed class NasdaqRepairChart : Border
     private DateTime? _cursorDate;
     private bool _cursorPinned;
     private IReadOnlyList<NasdaqRepairPoint> _rendered = [];
+    private IReadOnlyList<VxnReversalPoint> _renderedVxn = [];
     private double _left;
     private double _width;
     private double _top;
@@ -37,6 +48,11 @@ internal sealed class NasdaqRepairChart : Border
     private double _priceShare = 0.58;
     private double _issuesShare = 0.21;
     private int _activeDivider;
+    private readonly DispatcherTimer _eventHintTimer;
+    private readonly Popup _eventHintPopup;
+    private readonly TextBlock _eventHintText;
+    private FrameworkElement? _eventHintOwner;
+    private NasdaqRepairPoint? _eventHintPoint;
 
     public event Action<DateTime>? CursorDateChanged;
 
@@ -47,18 +63,66 @@ internal sealed class NasdaqRepairChart : Border
         BorderThickness = new Thickness(1);
         Margin = new Thickness(4);
         Child = _canvas;
+        _eventHintText = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 360,
+            FontSize = 12,
+            Foreground = new SolidColorBrush(Color.FromRgb(37, 48, 61))
+        };
+        _eventHintPopup = new Popup
+        {
+            Placement = PlacementMode.Relative,
+            PlacementTarget = _canvas,
+            AllowsTransparency = true,
+            StaysOpen = true,
+            PopupAnimation = PopupAnimation.None,
+            IsHitTestVisible = false,
+            Child = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(248, 249, 246)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(148, 153, 145)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(2),
+                Padding = new Thickness(9, 7, 9, 7),
+                Child = _eventHintText
+            }
+        };
+        _eventHintTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(TradingEnsembleChart.HoverHintUnitMilliseconds)
+        };
+        _eventHintTimer.Tick += (_, _) => ShowEventHint();
         SizeChanged += (_, _) => RenderSeries();
-        IsVisibleChanged += (_, _) => { if (IsVisible) Dispatcher.BeginInvoke(new Action(RenderSeries)); };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) Dispatcher.BeginInvoke(new Action(RenderSeries));
+            else CloseEventHint();
+        };
+        Unloaded += (_, _) => CloseEventHint();
         MouseMove += ChartMouseMove;
     }
 
-    public void SetData(PriceSeries? spy, PriceSeries? qqq, NasdaqRepairSeries? series)
+    public void SetData(
+        PriceSeries? spy,
+        PriceSeries? qqq,
+        NasdaqRepairSeries? series,
+        VxnReversalSeries? vxnSeries = null)
     {
         _spy = spy;
         _qqq = qqq;
         _spyEma = BuildEmaSeries(spy);
         _qqqEma = BuildEmaSeries(qqq);
         _series = series;
+        _vxnSeries = vxnSeries;
+        if (IsVisible) RenderSeries();
+    }
+
+    public void SetMode(NasdaqRepairViewMode mode)
+    {
+        if (_mode == mode) return;
+        _mode = mode;
+        CloseEventHint();
         if (IsVisible) RenderSeries();
     }
 
@@ -95,6 +159,11 @@ internal sealed class NasdaqRepairChart : Border
     public bool TryBeginPaneResize(Point point)
     {
         if (_paneContentHeight <= 0) return false;
+        if (_mode == NasdaqRepairViewMode.VxnReversal)
+        {
+            _activeDivider = Math.Abs(point.Y - _firstDividerY) <= 8 ? 1 : 0;
+            return _activeDivider != 0;
+        }
         _activeDivider = Math.Abs(point.Y - _firstDividerY) <= 8 ? 1 :
             Math.Abs(point.Y - _secondDividerY) <= 8 ? 2 : 0;
         return _activeDivider != 0;
@@ -105,6 +174,12 @@ internal sealed class NasdaqRepairChart : Border
         if (_activeDivider == 0 || _paneContentHeight <= 0) return;
         double ratio = Math.Clamp((point.Y - _top - (_activeDivider == 2 ? 15.0 : 5.0)) /
                                   _paneContentHeight, 0.10, 0.90);
+        if (_mode == NasdaqRepairViewMode.VxnReversal)
+        {
+            _priceShare = Math.Clamp(ratio, 0.30, 0.85);
+            RenderSeries();
+            return;
+        }
         if (_activeDivider == 1)
             _priceShare = Math.Clamp(ratio, 0.30, Math.Min(0.78, 0.88 - _issuesShare));
         else
@@ -123,12 +198,19 @@ internal sealed class NasdaqRepairChart : Border
 
     private void RenderSeries()
     {
+        CloseEventHint();
         if (_series is null || ActualWidth < 120 || ActualHeight < 260) return;
         _rendered = _series.Points
             .Where(point => !_viewportStart.HasValue || point.Date >= _viewportStart.Value)
             .Where(point => !_viewportEnd.HasValue || point.Date <= _viewportEnd.Value)
             .ToList();
         if (_rendered.Count < 2) return;
+
+        if (_mode == NasdaqRepairViewMode.VxnReversal)
+        {
+            RenderVxnSeries();
+            return;
+        }
 
         _canvas.Children.Clear();
         _cursorLine = null;
@@ -183,6 +265,215 @@ internal sealed class NasdaqRepairChart : Border
         DrawCursor();
     }
 
+    private void RenderVxnSeries()
+    {
+        if (_vxnSeries is null)
+        {
+            SetMessage("VXN Reversal", "VXN history is not available");
+            return;
+        }
+
+        var vxnByDate = _vxnSeries.Points.ToDictionary(point => point.Date.Date);
+        _renderedVxn = _rendered
+            .Select(point => vxnByDate.TryGetValue(point.Date.Date, out VxnReversalPoint? vxn)
+                ? vxn
+                : new VxnReversalPoint(point.Date.Date, false, double.NaN, false, false, -1, 0.0))
+            .ToArray();
+
+        _canvas.Children.Clear();
+        _cursorLine = null;
+        _left = 62;
+        _top = 38;
+        const double right = 62;
+        const double bottom = 25;
+        const double gap = 10;
+        _width = Math.Max(1, ActualWidth - _left - right);
+        _plotBottom = ActualHeight - bottom;
+        double totalHeight = Math.Max(180, _plotBottom - _top - gap);
+        _paneContentHeight = totalHeight;
+        double priceHeight = totalHeight * Math.Clamp(_priceShare, 0.30, 0.85);
+        double vxnHeight = Math.Max(60, totalHeight - priceHeight);
+        double vxnTop = _top + priceHeight + gap;
+        _firstDividerY = _top + priceHeight + gap / 2.0;
+        _secondDividerY = double.NaN;
+        _plotBottom = vxnTop + vxnHeight;
+        _slots = Math.Max(1, _rendered.Count - 1);
+        double slotWidth = _width / _slots;
+        double X(int index) => _left + _width * index / _slots;
+
+        AddText("VXN Reversal", 10, 7, 15, Color.FromRgb(32, 82, 49), FontWeights.SemiBold);
+        AddText("VXN rank(8) · 98→25 ≤3 days · QQQ DD", 125, 9, 10,
+            Color.FromRgb(85, 91, 86), FontWeights.Normal);
+        DrawVxnLegendChip("<1%  +10→+8", 350, 104, 1.0, 0.8);
+        DrawVxnLegendChip("1–<5%  +5→+4", 460, 116, 0.5, 0.4);
+        DrawVxnLegendChip("≥5%  +10→+8", 582, 104, 1.0, 0.8);
+        if (_showEma)
+            DrawEmaLegend();
+
+        DrawPaneBackground(_top, priceHeight);
+        DrawPaneBackground(vxnTop, vxnHeight);
+        DrawPriceGrid(_top, priceHeight);
+        DrawVxnActiveZones(X, slotWidth, priceHeight);
+
+        var spyByDate = _spy?.Points.ToDictionary(point => point.Date) ?? [];
+        var qqqByDate = _qqq?.Points.ToDictionary(point => point.Date) ?? [];
+        DrawPriceSeries("SPY", _showSpy, spyByDate, _spyEma, X, _top, priceHeight,
+            Color.FromRgb(38, 47, 42), true, _showQqq, SpyEmaColors);
+        DrawPriceSeries("QQQ", _showQqq, qqqByDate, _qqqEma, X, _top, priceHeight,
+            Color.FromRgb(30, 91, 180), false, _showSpy, QqqEmaColors);
+
+        DrawVxnPane(vxnTop, vxnHeight, X);
+        DrawPaneDivider(_firstDividerY);
+        DrawDateLabels(X);
+        DrawCursor();
+    }
+
+    private void DrawVxnActiveZones(Func<int, double> x, double slotWidth, double height)
+    {
+        for (int start = 0; start < _renderedVxn.Count;)
+        {
+            double density = _renderedVxn[start].ScoreValue;
+            int end = start;
+            while (end + 1 < _renderedVxn.Count &&
+                   Math.Abs(_renderedVxn[end + 1].ScoreValue - density) < 0.000001)
+                end++;
+            if (density > 0.0)
+            {
+                var band = new Rectangle
+                {
+                    Width = Math.Max(1, x(end) - x(start) + slotWidth),
+                    Height = height,
+                    // Одна зелёная палитра, четыре плотности:
+                    // 10 баллов — насыщенная сильная зона, 8 — её поздняя фаза,
+                    // 5 — ослабленная средняя зона, 4 — её поздняя фаза.
+                    Fill = new SolidColorBrush(Color.FromArgb(VxnDensityAlpha(density), 0, 145, 45)),
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(band, x(start) - slotWidth / 2.0);
+                Canvas.SetTop(band, _top);
+                _canvas.Children.Add(band);
+            }
+            start = end + 1;
+        }
+    }
+
+    private void DrawVxnPane(double top, double height, Func<int, double> x)
+    {
+        double Y(double value) => top + height * (1.0 - value / 100.0);
+        foreach (double level in new[] { 0.0, 25.0, 50.0, 75.0, 100.0 })
+        {
+            double y = Y(level);
+            _canvas.Children.Add(new Line
+            {
+                X1 = _left, X2 = _left + _width, Y1 = y, Y2 = y,
+                Stroke = new SolidColorBrush(Color.FromRgb(227, 231, 228)),
+                StrokeThickness = 0.7,
+                IsHitTestVisible = false
+            });
+            AddText(level.ToString("F0"), 30, y - 7, 9, Color.FromRgb(82, 92, 85), FontWeights.Normal);
+            AddText(level.ToString("F0"), _left + _width + 5, y - 7, 9, Color.FromRgb(82, 92, 85), FontWeights.Normal);
+        }
+
+        DrawThreshold(VxnReversalCalculator.ArmAtOrAbove, Colors.Red, [2.0, 2.0]);
+        DrawThreshold(VxnReversalCalculator.BuyBelow, Color.FromRgb(0, 135, 35), [5.0, 3.0]);
+
+        Polyline? line = null;
+        for (int index = 0; index < _renderedVxn.Count; index++)
+        {
+            VxnReversalPoint point = _renderedVxn[index];
+            if (!point.IsKnown || !double.IsFinite(point.RangeRank))
+            {
+                line = null;
+                continue;
+            }
+            if (line is null)
+            {
+                line = new Polyline
+                {
+                    Stroke = Brushes.Blue,
+                    StrokeThickness = 1.7,
+                    IsHitTestVisible = false
+                };
+                _canvas.Children.Add(line);
+            }
+            line.Points.Add(new Point(x(index), Y(point.RangeRank)));
+        }
+        AddText("VXN Range Rank(8)", _left + 5, top + 3, 10, Colors.Blue, FontWeights.SemiBold);
+
+        void DrawThreshold(double value, Color color, DoubleCollection dash)
+        {
+            double y = Y(value);
+            _canvas.Children.Add(new Line
+            {
+                X1 = _left,
+                X2 = _left + _width,
+                Y1 = y,
+                Y2 = y,
+                Stroke = new SolidColorBrush(color),
+                StrokeThickness = 1.2,
+                StrokeDashArray = dash,
+                IsHitTestVisible = false
+            });
+            AddText(value.ToString("F0"), _left + _width + 28, y - 7, 9, color, FontWeights.SemiBold);
+        }
+    }
+
+    private void DrawVxnLegendChip(
+        string text,
+        double left,
+        double width,
+        double mainDensity,
+        double fadeDensity)
+    {
+        const double top = 5.0;
+        const double height = 17.0;
+        double split = Math.Round(width * VxnReversalCalculator.FullWeightSessions /
+                                  (double)VxnReversalCalculator.ActiveSessions);
+        var main = new Rectangle
+        {
+            Width = split,
+            Height = height,
+            Fill = new SolidColorBrush(Color.FromArgb(VxnDensityAlpha(mainDensity), 0, 145, 45)),
+            IsHitTestVisible = false
+        };
+        Canvas.SetLeft(main, left);
+        Canvas.SetTop(main, top);
+        _canvas.Children.Add(main);
+
+        var fade = new Rectangle
+        {
+            Width = width - split,
+            Height = height,
+            Fill = new SolidColorBrush(Color.FromArgb(VxnDensityAlpha(fadeDensity), 0, 145, 45)),
+            IsHitTestVisible = false
+        };
+        Canvas.SetLeft(fade, left + split);
+        Canvas.SetTop(fade, top);
+        _canvas.Children.Add(fade);
+
+        var border = new Rectangle
+        {
+            Width = width,
+            Height = height,
+            Stroke = new SolidColorBrush(Color.FromRgb(122, 161, 133)),
+            StrokeThickness = 0.7,
+            Fill = Brushes.Transparent,
+            IsHitTestVisible = false
+        };
+        Canvas.SetLeft(border, left);
+        Canvas.SetTop(border, top);
+        _canvas.Children.Add(border);
+        AddText(text, left + 5, top + 1, 10, Color.FromRgb(38, 76, 49), FontWeights.SemiBold);
+    }
+
+    private static byte VxnDensityAlpha(double density) => density switch
+    {
+        >= 0.999 => 80,
+        >= 0.799 => 56,
+        >= 0.499 => 32,
+        _ => 16
+    };
+
     private void DrawActiveZones(Func<int, double> x, double slotWidth, double height)
     {
         for (int start = 0; start < _rendered.Count;)
@@ -233,14 +524,73 @@ internal sealed class NasdaqRepairChart : Border
             if (!_rendered[index].ConfirmedSignal &&
                 !(_useFirst70 && _rendered[index].PreliminarySignal))
                 continue;
+            NasdaqRepairPoint point = _rendered[index];
+            double eventX = x(index);
             _canvas.Children.Add(new Line
             {
-                X1 = x(index), X2 = x(index), Y1 = _top, Y2 = _top + height,
-                Stroke = _rendered[index].ConfirmedSignal ? Brushes.DarkRed : Brushes.Red,
-                StrokeThickness = _rendered[index].ConfirmedSignal ? 2.6 : 1.5,
+                X1 = eventX, X2 = eventX, Y1 = _top, Y2 = _top + height,
+                Stroke = point.ConfirmedSignal ? Brushes.DarkRed : Brushes.Red,
+                StrokeThickness = point.ConfirmedSignal ? 2.6 : 1.5,
                 IsHitTestVisible = false
             });
+            var hitArea = new Rectangle
+            {
+                Width = 12,
+                Height = height,
+                Fill = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
+                Cursor = Cursors.Help,
+                Tag = point
+            };
+            Canvas.SetLeft(hitArea, eventX - hitArea.Width / 2.0);
+            Canvas.SetTop(hitArea, _top);
+            Panel.SetZIndex(hitArea, 900);
+            hitArea.MouseEnter += EventLineMouseEnter;
+            hitArea.MouseLeave += EventLineMouseLeave;
+            _canvas.Children.Add(hitArea);
         }
+    }
+
+    private void EventLineMouseEnter(object sender, MouseEventArgs e)
+    {
+        if (sender is not FrameworkElement owner || owner.Tag is not NasdaqRepairPoint point)
+            return;
+        CloseEventHint();
+        _eventHintOwner = owner;
+        _eventHintPoint = point;
+        _eventHintTimer.Start();
+    }
+
+    private void EventLineMouseLeave(object sender, MouseEventArgs e) => CloseEventHint();
+
+    private void ShowEventHint()
+    {
+        _eventHintTimer.Stop();
+        if (_eventHintOwner is null || _eventHintPoint is null || !_eventHintOwner.IsMouseOver)
+            return;
+
+        NasdaqRepairPoint point = _eventHintPoint;
+        bool confirmed = point.ConfirmedSignal;
+        string setup = confirmed ? "Confirmed" : "First";
+        string explanation = confirmed
+            ? "Confirmed 75 подтверждает восстановление и начинает или перезапускает 96-сессионный отсчёт."
+            : "First 70 начинает или перезапускает 96-сессионный отсчёт.";
+        _eventHintText.Text =
+            $"Рыночный Setup №{point.SetupNumber} · «{setup}» · {point.Date:yyyy-MM-dd}\n{explanation}";
+
+        double ownerLeft = Canvas.GetLeft(_eventHintOwner);
+        double desiredLeft = double.IsFinite(ownerLeft) ? ownerLeft + 16 : 12;
+        _eventHintPopup.HorizontalOffset = Math.Clamp(desiredLeft, 4, Math.Max(4, ActualWidth - 385));
+        _eventHintPopup.VerticalOffset = Math.Clamp(_top + 8, 4, Math.Max(4, ActualHeight - 90));
+        _eventHintPopup.IsOpen = true;
+    }
+
+    private void CloseEventHint()
+    {
+        _eventHintTimer?.Stop();
+        if (_eventHintPopup is not null)
+            _eventHintPopup.IsOpen = false;
+        _eventHintOwner = null;
+        _eventHintPoint = null;
     }
 
     private void DrawPriceSeries(

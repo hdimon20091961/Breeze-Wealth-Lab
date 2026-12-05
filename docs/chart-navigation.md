@@ -57,7 +57,13 @@ The accepted presentation values and documented exceptions are collected in
   geometry from a previous larger pane or arrange the Canvas manually in tests.
 - Wheel and plus/minus use the same adjacent-member sequence and the same
   cursor-anchored viewport calculation.
-- The history slider is 196 px wide (70% of the former 280 px).
+- The history slider is 212 px wide. Its left edge is unchanged from the former
+  196 px layout; the extra 16 px extend only to the right by consuming the
+  existing gap before the end glyph.
+- The standalone `»│` end glyph retains its previous screen position and its
+  established 18 px visual size. Its tooltip uses the standard control font.
+  Clicking the glyph, or double-clicking the slider thumb itself, moves the
+  authoritative viewport to the latest available date without recalculation.
 - Slider small change: 10 bars.
 - Slider large change: 100 bars.
 - The S&P 500 SMA(200) breadth series is the master navigation timeline.
@@ -82,7 +88,11 @@ Every horizontal viewport change must be applied to:
 - Fuzzy map;
 - Trading Ensemble (SPY/EMA, ensemble percentages, package deciles, and the selectable active-decile/active-ensemble count);
 - Titanic;
-- Nasdaq Repair (SPY/QQQ price pane, Nasdaq Up Issues and Up Volume panes);
+- Nasdaq Repair/VXN: one persisted selector switches between Nasdaq Repair
+  (SPY/QQQ price, Nasdaq Up Issues and Up Volume) and VXN Reversal
+  (the same price/EMA pane plus VXN Range Rank(8), thresholds 98/25 and the
+  nine-session active background). Both modes retain the authoritative viewport
+  and cursor; switching is render-only and never reloads or recalculates data.
 - Sentiment (SPY price/EMA pane and the normalized indicator pane);
 - Zweig;
 - Market Setup (SPY/rule lifecycle pane and the normalized indicator pane).
@@ -237,16 +247,35 @@ the green dashed 50% reference. Scoring classification is disabled and has no
 toolbar control. A three-position combo changes the fourth pane and the profit
 calculation without rerunning inference. `Active Deciles` is the default and sums
 each selected package's deciles at or above 50. `Ensembles 0–10` converts every
-selected package to the proportional 0..10 position used by reference mode 0,
-then averages available packages. `Ensembles 0/10` assigns each package either
-all ten units when Ensemble % is at least 50, or zero units below 50, then averages
-available packages. Both ensemble modes use the fixed vertical range 0..10;
+selected package to the proportional 0..10 position used by reference mode 0 and
+sums the available packages. `Ensembles 0/10` assigns each package either all ten
+units when Ensemble % is at least 50, or zero units below 50, and also sums the
+available packages. All three modes use the dynamic vertical range from zero to
+`10 × selected available packages`;
 the title switches between `Без люстры / С люстрой · Децили`, `Без люстры / С люстрой · Ансамбли`, and
-`Без люстры / С люстрой · Ансамбли 0/10`. Decile mode uses the physical range from zero to
-`10 × selected packages`; both ensemble modes use 0..10. Therefore line height is
-directly comparable with the displayed percentage. The last annotation shows both
+`Без люстры / С люстрой · Ансамбли 0/10`. Therefore line height is directly
+comparable with the displayed percentage. The last annotation shows both
 values as `Без люстры: N (P.P%) · С люстрой: N (P.P%)` for the latest real SPY date. The
 missing future slot is not treated as a zero count.
+The first white analysis card follows the selected active-series mode. In
+`Ensembles 0–10` it totals added or removed position units; in `Ensembles 0/10`
+it counts added or removed active packages; in `Active Deciles` it counts
+deciles crossing 50 in either direction. All three use SPY Close scenarios
+`-2%, -1%, 0%, +1%, +2%`. The compact table has one row per scenario and the
+columns `Добавится`, `Уберётся`, and net `Итог`; the summary above it counts
+unique positions capable of changing in at least one scenario. When none can
+change the card shows the mode-specific no-change message. Decile scenarios
+reuse the same ranked models and canonical ten-decile grouping as the
+historical decile lines.
+The SPY and ensemble forecast scales use the common 400 ms hover unit twice:
+their explanatory popup opens after `2 × 400 ms`, while existing active-line
+popups retain one 400 ms unit.
+The ensemble forecast band is the aggregate envelope across all selected
+ensembles and all five SPY scenarios, not a per-ensemble band. Only indicators
+derived from SPY Close are recalculated. External inputs, including Fear &
+Greed, are held at their values from the latest known close; new external values
+can therefore change the realized range. The slider-thumb reminder also opens
+after `2 × 400 ms` and explains that a double-click moves to the latest date.
 Trading-ensemble pane titles are drawn inside their panes in the same visual
 style as the Contango chart titles. Its white toolbar contains the three compact
 TorchSharp4GPU/TorchSharp/Encog directory selectors followed by their 3/4/2 package
@@ -491,9 +520,10 @@ Horizontal ranges are shared. Vertical scales and left/right axes remain chart-s
     dated `D` comes from the signal formed on the preceding loaded SPY trading bar;
     it is not shifted by a calendar-day guess. `Last` contains both
     exact-date counts plus their percentages of available selected-package deciles.
-    `Ensembles 0–10` shows the mean proportional position on a fixed 0..10 scale.
+    `Ensembles 0–10` shows the sum of proportional package positions.
     `Ensembles 0/10` switches each available package between 0 and 10 at the 50%
-    barrier and shows their mean. The same mode drives each package's Profit row,
+    barrier and shows their sum. Both use a `10 × package count` scale. The same
+    mode drives each package's Profit row,
     while source `Str%` remains unchanged. Switching must not rerun inference or
     alter the shared viewport. The left header shows the latest exact-date values as
     `Ансамбли: Без люстры P.P% · С люстрой P.P% · Stop NN.NN`, without a redundant Price

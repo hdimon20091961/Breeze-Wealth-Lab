@@ -167,10 +167,23 @@
                              LostKeyboardFocus="VisibleBarsLostFocus" PreviewKeyDown="VisibleBarsKeyDown"/>
                     <RepeatButton Content="+" Delay="350" Interval="100" Width="26" Height="22" Margin="2,0,6,0"
                             ToolTip="Следующее значение шкалы видимых баров" Click="IncreaseVisibleBarsClick"/>
-                    <Slider x:Name="HistorySlider" Width="196" Minimum="0" Maximum="0"
+                    <Slider x:Name="HistorySlider" Width="212" Minimum="0" Maximum="0"
                             VerticalAlignment="Center" IsMoveToPointEnabled="True"
-                            ValueChanged="HistorySliderValueChanged"/>
-                    <TextBlock x:Name="VisibleRangeText" Width="175" TextAlignment="Right"
+                            ValueChanged="HistorySliderValueChanged"
+                            Loaded="HistorySliderLoaded"
+                            PreviewMouseDoubleClick="HistorySliderPreviewMouseDoubleClick"/>
+                    <TextBlock x:Name="HistoryEndGlyph" Text="»│" Width="25" Margin="8,0,0,0" FontSize="18"
+                               Foreground="#25303D" TextAlignment="Center"
+                               VerticalAlignment="Center" Cursor="Hand"
+                               ToolTipService.InitialShowDelay="400"
+                               MouseLeftButtonUp="HistoryEndGlyphMouseLeftButtonUp">
+                        <TextBlock.ToolTip>
+                            <ToolTip FontSize="{x:Static SystemFonts.MessageFontSize}">
+                                <TextBlock Text="К последней дате"/>
+                            </ToolTip>
+                        </TextBlock.ToolTip>
+                    </TextBlock>
+                    <TextBlock x:Name="VisibleRangeText" Width="154" TextAlignment="Right"
                                VerticalAlignment="Center" Margin="6,0,0,0"/>
                 </StackPanel>
             </Grid>
@@ -453,6 +466,16 @@
                                 <ScrollViewer x:Name="FuzzyAnalysisScroll" VerticalScrollBarVisibility="Auto"
                                               HorizontalScrollBarVisibility="Disabled">
                                     <StackPanel>
+                                        <Border x:Name="FuzzyDataFreshnessWarningBorder"
+                                                Margin="0,0,0,9" Padding="9,7"
+                                                Background="#FFF0F0" BorderBrush="#C62828"
+                                                BorderThickness="1" CornerRadius="4"
+                                                Visibility="Collapsed">
+                                            <TextBlock x:Name="FuzzyDataFreshnessWarningText"
+                                                       TextWrapping="Wrap" FontSize="12"
+                                                       FontWeight="Bold" LineHeight="17"
+                                                       Foreground="#C62828"/>
+                                        </Border>
                                         <Border x:Name="OperationalPositionBorder"
                                                 Margin="0,0,0,9" Padding="9,7"
                                                 Background="#FFFFFF" BorderBrush="#B9C8D5"
@@ -517,6 +540,16 @@
                         </Grid.RowDefinitions>
                         <Border Grid.Row="0" Background="White" BorderBrush="#D7CFBB" BorderThickness="0,0,0,1" Padding="10,5,8,5">
                           <WrapPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <Button x:Name="CopyTradingEnsemblesButton"
+                                    Width="25" Height="24" Margin="0,0,7,0" Padding="0"
+                                    VerticalAlignment="Center"
+                                    Background="Transparent" BorderBrush="#AAB8C5"
+                                    ToolTip="Скопировать весь отчёт об активных ансамблях"
+                                    Click="CopyTradingEnsemblesClick">
+                                <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets"
+                                           FontSize="13" Foreground="#25303D"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Button>
                             <Grid Width="136" Height="24" Margin="0,0,8,0" ToolTip="Корневая директория прежних ансамблей TorchSharp4GPU">
                                 <TextBox x:Name="TradingGpuDirectory" Text="D:\TorchSharp4GPU" IsReadOnly="True"
                                          Padding="4,2,28,2" VerticalContentAlignment="Center"/>
@@ -627,7 +660,7 @@
                             <CheckBox x:Name="TradingShowEma" Content="EMA" IsChecked="False" Margin="0,0,12,0"
                                       ToolTip="EMA 20/50/100/200" VerticalAlignment="Center"
                                       Checked="TradingEnsembleOptionsChanged" Unchecked="TradingEnsembleOptionsChanged"/>
-                            <ComboBox x:Name="TradingActiveMode" Width="158" Height="24" SelectedIndex="1"
+                            <ComboBox x:Name="TradingActiveMode" Width="126" Height="24" SelectedIndex="1"
                                       VerticalContentAlignment="Center" SelectionChanged="TradingEnsembleOptionsChanged"
                                       ToolTip="Режим нижней панели и расчёта профита: пропорциональный ансамбль 0–10, независимые децили или квантовый ансамбль 0/10 по порогу 50%">
                                 <ComboBoxItem Content="Ансамбли 0–10"/>
@@ -647,21 +680,7 @@
                                     CornerRadius="4">
                                 <DockPanel>
                                     <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Button x:Name="CopyTradingEnsemblesButton" Grid.Column="0"
-                                                Width="25" Height="24" Margin="0,0,7,0" Padding="0"
-                                                VerticalAlignment="Top"
-                                                Background="Transparent" BorderBrush="#AAB8C5"
-                                                ToolTip="Скопировать весь отчёт об активных ансамблях"
-                                                Click="CopyTradingEnsemblesClick">
-                                            <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets"
-                                                       FontSize="13" Foreground="#25303D"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                        </Button>
-                                        <TextBlock x:Name="TradingAnalysisTitle" Grid.Column="1" Text="Состояние активных ансамблей"
+                                        <TextBlock x:Name="TradingAnalysisTitle" Text="Состояние активных ансамблей"
                                                    FontSize="12" FontWeight="Normal" Foreground="#25303D"
                                                    VerticalAlignment="Center" TextWrapping="Wrap" TextTrimming="None"/>
                                     </Grid>
@@ -701,7 +720,7 @@
                 </TabItem>
                 <TabItem x:Name="NasdaqRepairTab">
                     <TabItem.Header>
-                        <TextBlock Text="Nasdaq Repair" Width="112" TextAlignment="Center"/>
+                        <TextBlock Text="Nasdaq Repair/VXN" Width="112" TextAlignment="Center"/>
                     </TabItem.Header>
                     <Grid Background="White">
                         <Grid.RowDefinitions>
@@ -713,29 +732,42 @@
                             <ColumnDefinition Width="5"/>
                             <ColumnDefinition x:Name="NasdaqRepairChartColumn" Width="3*" MinWidth="320"/>
                         </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Row="0" Grid.ColumnSpan="3" Background="White" Orientation="Horizontal"
-                                    HorizontalAlignment="Center" Margin="6,4,6,0">
-                            <TextBlock Text="Price:" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                            <CheckBox x:Name="NasdaqRepairShowSpy" Content="S&amp;P 500 (SPY)" IsChecked="True"
-                                      Margin="10,0,0,0" VerticalAlignment="Center"
-                                      Checked="NasdaqRepairPriceVisibilityChanged"
-                                      Unchecked="NasdaqRepairPriceVisibilityChanged"/>
-                            <CheckBox x:Name="NasdaqRepairShowQqq" Content="Nasdaq 100 (QQQ)" IsChecked="False"
-                                      Margin="16,0,0,0" VerticalAlignment="Center"
-                                      Checked="NasdaqRepairPriceVisibilityChanged"
-                                      Unchecked="NasdaqRepairPriceVisibilityChanged"/>
-                            <CheckBox x:Name="NasdaqRepairShowEma" Content="EMA 20/50/100/200" IsChecked="False"
-                                      Margin="16,0,0,0" VerticalAlignment="Center"
-                                      Checked="NasdaqRepairEmaVisibilityChanged"
-                                      Unchecked="NasdaqRepairEmaVisibilityChanged"/>
-                            <CheckBox x:Name="NasdaqRepairUseFirst70" Content="Учитывать First 70%" IsChecked="True"
-                                      Margin="16,0,0,0" VerticalAlignment="Center"
-                                      Checked="NasdaqRepairFirst70ModeChanged"
-                                      Unchecked="NasdaqRepairFirst70ModeChanged"/>
-                            <TextBlock Text="First 70% · Confirmed 75% · active 96 sessions"
-                                       Margin="22,0,0,0" VerticalAlignment="Center"
-                                       Foreground="#087443" FontWeight="SemiBold"/>
-                        </StackPanel>
+                        <Grid Grid.Row="0" Grid.ColumnSpan="3" Background="White" Margin="6,4,6,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="NasdaqRepairMode" Grid.Column="0" Width="142" Height="24"
+                                      Margin="0,0,12,0" VerticalAlignment="Center" SelectedIndex="0"
+                                      SelectionChanged="NasdaqRepairModeChanged">
+                                <ComboBoxItem Content="Nasdaq Repair"/>
+                                <ComboBoxItem Content="VXN Reversal"/>
+                            </ComboBox>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center">
+                                <TextBlock Text="Price:" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                <CheckBox x:Name="NasdaqRepairShowSpy" Content="S&amp;P 500 (SPY)" IsChecked="True"
+                                          Margin="10,0,0,0" VerticalAlignment="Center"
+                                          Checked="NasdaqRepairPriceVisibilityChanged"
+                                          Unchecked="NasdaqRepairPriceVisibilityChanged"/>
+                                <CheckBox x:Name="NasdaqRepairShowQqq" Content="Nasdaq 100 (QQQ)" IsChecked="False"
+                                          Margin="16,0,0,0" VerticalAlignment="Center"
+                                          Checked="NasdaqRepairPriceVisibilityChanged"
+                                          Unchecked="NasdaqRepairPriceVisibilityChanged"/>
+                                <CheckBox x:Name="NasdaqRepairShowEma" Content="EMA 20/50/100/200" IsChecked="False"
+                                          Margin="16,0,0,0" VerticalAlignment="Center"
+                                          Checked="NasdaqRepairEmaVisibilityChanged"
+                                          Unchecked="NasdaqRepairEmaVisibilityChanged"/>
+                                <CheckBox x:Name="NasdaqRepairUseFirst70" Content="Учитывать First 70%" IsChecked="True"
+                                          Margin="16,0,0,0" VerticalAlignment="Center"
+                                          Checked="NasdaqRepairFirst70ModeChanged"
+                                          Unchecked="NasdaqRepairFirst70ModeChanged"/>
+                                <TextBlock x:Name="NasdaqRepairLifecycleText"
+                                           Text="First 70% · Confirmed 75% · active 96 sessions"
+                                           Margin="22,0,0,0" VerticalAlignment="Center"
+                                           Foreground="#087443" FontWeight="SemiBold"/>
+                            </StackPanel>
+                        </Grid>
                         <Border x:Name="NasdaqRepairAnalysisPanel" Grid.Row="1" Grid.Column="0"
                                 Margin="5,4,2,4" Padding="12,10"
                                 Background="#F6F9FC" BorderBrush="#C7D3DF" BorderThickness="1"
@@ -755,7 +787,7 @@
                                                    FontSize="13" Foreground="#25303D"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Button>
-                                    <TextBlock Grid.Column="1" Text="Состояние Nasdaq Repair"
+                                    <TextBlock x:Name="NasdaqRepairPanelHeading" Grid.Column="1" Text="Состояние Nasdaq Repair"
                                                FontSize="15" FontWeight="SemiBold" Foreground="#25303D"
                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                 </Grid>

@@ -18,6 +18,7 @@
     <Compile Include="..\..\Breeze\HumanLanguage.cs" Link="HumanLanguage.cs" />
     <Compile Include="..\..\Breeze\ResearchHoldConfidence.cs" Link="ResearchHoldConfidence.cs" />
     <Compile Include="..\..\Breeze\NasdaqRepair.cs" Link="NasdaqRepair.cs" />
+    <Compile Include="..\..\Breeze\VxnReversal.cs" Link="VxnReversal.cs" />
     <Compile Include="..\..\Breeze\BreezeResearchHelp.cs" Link="BreezeResearchHelp.cs" />
     <Compile Include="..\..\Breeze\BreezeRuleCatalog.cs" Link="BreezeRuleCatalog.cs" />
     <Compile Include="..\..\Breeze\RuleCatalogModels.cs" Link="RuleCatalogModels.cs" />
@@ -25,5 +26,6 @@
     <Compile Include="..\..\Breeze.Strategies\BreezeHoldPositionStrategy_new.cs" Link="BreezeHoldPositionEventModel.cs" />
     <EmbeddedResource Include="..\..\Breeze\BreezeRules.json" Link="BreezeRules.json" />
     <Reference Include="WealthLab.Core"><HintPath>C:\Program Files\Quantacula, LLC\WealthLab 8\WealthLab.Core.dll</HintPath></Reference>
+    <Reference Include="WealthLab.DataExtensions"><HintPath>C:\Program Files\Quantacula, LLC\WealthLab 8\WealthLab.DataExtensions.dll</HintPath></Reference>
   </ItemGroup>
 </Project>

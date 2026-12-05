@@ -29,7 +29,8 @@ internal sealed record TradingEnsemblePoint(
 internal sealed record TradingForecastPoint(
     DateTime Date,
     IReadOnlyList<double> ScenarioPercentages,
-    bool IsNextBar);
+    bool IsNextBar,
+    IReadOnlyList<IReadOnlyList<double>>? ScenarioDeciles = null);
 
 internal sealed record TradingModelComposition(
     int Architecture,

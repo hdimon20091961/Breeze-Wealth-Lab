@@ -21,6 +21,8 @@ internal sealed class TradingEnsembleChart : Border
     private const double PanelHeaderHeight = TradingPaneLayout.HeaderHeight;
     private const double PanelBottomInset = 8.0;
     private const double ChandelierMarkerHintRadius = 12.0;
+    internal const int HoverHintUnitMilliseconds = 400;
+    private const int ExtendedHoverHintUnits = 2;
     internal const double BaseClassificationThreshold = 50.0;
 
     private readonly struct HorizontalTransform
@@ -194,7 +196,7 @@ internal sealed class TradingEnsembleChart : Border
         };
         _activeLineHintTimer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(400)
+            Interval = TimeSpan.FromMilliseconds(HoverHintUnitMilliseconds)
         };
         _activeLineHintTimer.Tick += (_, _) => OpenActiveLineHint();
         SizeChanged += (_, _) => RenderSeries();
@@ -655,6 +657,15 @@ internal sealed class TradingEnsembleChart : Border
             Canvas.SetLeft(forecastScale, x(futureIndex) - markerWidth / 2.0);
             Canvas.SetTop(forecastScale, upper);
             _canvas.Children.Add(forecastScale);
+            AddForecastScaleHintArea(
+                x(futureIndex) - markerWidth / 2.0, upper, markerWidth,
+                Math.Max(2.0, lower - upper),
+                "Диапазон сценариев SPY\n" +
+                "Цветная полоса показывает диапазон цены закрытия следующей торговой сессии " +
+                "при пяти сценариях изменения последнего Close SPY: −2%, −1%, 0%, +1% и +2%. " +
+                "Верхняя зелёная граница соответствует +2%, середина — исходному Close, " +
+                "нижняя красная граница — −2%. Это сценарный диапазон, а не прогноз направления цены.",
+                "Пояснение диапазона сценариев SPY");
         }
         foreach (var line in lines) DrawLine(line.Values, x, Y, line.Brush, line.Thickness);
         double dotSize = Math.Clamp(_plotWidth / Math.Max(1.0, _slots) * 0.18, 2.0, 4.0);
@@ -1012,6 +1023,53 @@ internal sealed class TradingEnsembleChart : Border
         Canvas.SetLeft(forecastScale, x(_futureDateIndex) - markerWidth / 2.0);
         Canvas.SetTop(forecastScale, upper);
         _canvas.Children.Add(forecastScale);
+        AddForecastScaleHintArea(
+            x(_futureDateIndex) - markerWidth / 2.0, upper, markerWidth, scaleHeight,
+            "Диапазон возможных значений ансамблей\n" +
+            "Цветная полоса показывает суммарный возможный диапазон значений выбранных ансамблей " +
+            "при сценариях изменения цены закрытия SPY на −2%, −1%, 0%, +1% и +2%. " +
+            "Верхняя граница соответствует максимальному из рассчитанных значений всех выбранных " +
+            "ансамблей, нижняя — минимальному. Для каждого сценария пересчитываются только " +
+            "индикаторы, зависящие от цены закрытия SPY. Остальные индикаторы, включая индекс " +
+            "страха и жадности и другие внешние показатели, принимаются равными их значениям " +
+            "на момент последнего известного закрытия. Зелёная граница показывает максимальный " +
+            "Ensemble %, красная — минимальный, жёлтая зона — среднее базового сценария 0%. " +
+            "Это диапазон возможных значений ансамблей, а не прогноз направления цены. При " +
+            "поступлении новых значений внешних показателей фактический диапазон может измениться.",
+            "Пояснение диапазона сценариев ансамблей");
+    }
+
+    private void AddForecastScaleHintArea(
+        double left,
+        double top,
+        double width,
+        double height,
+        string text,
+        string automationName)
+    {
+        if (width <= 0.0 || height <= 0.0)
+            return;
+        var owner = new Rectangle
+        {
+            Width = width,
+            Height = height,
+            Fill = Brushes.Transparent,
+            Stroke = null,
+            IsHitTestVisible = true
+        };
+        System.Windows.Automation.AutomationProperties.SetName(owner, automationName);
+        owner.MouseEnter += (_, e) =>
+            BeginActiveLineHint(owner, text, e.GetPosition(_canvas), ExtendedHoverHintUnits);
+        owner.MouseMove += (_, e) =>
+        {
+            if (ReferenceEquals(_activeLineHintOwner, owner) && !_activeLineHintPopup.IsOpen)
+                _activeLineHintPoint = e.GetPosition(_canvas);
+        };
+        owner.MouseLeave += (_, _) => CloseActiveLineHint(owner);
+        Canvas.SetLeft(owner, left);
+        Canvas.SetTop(owner, top);
+        Panel.SetZIndex(owner, 20);
+        _canvas.Children.Add(owner);
     }
 
     private readonly record struct ActiveSummary(
@@ -1037,15 +1095,7 @@ internal sealed class TradingEnsembleChart : Border
         if (finite.Length == 0)
             return null;
         double minimum = 0;
-        double maximum;
-        if (_activeMode != TradingActiveMode.IndependentDeciles)
-        {
-            maximum = 10;
-        }
-        else
-        {
-            maximum = Math.Max(10, selected.Count * 10);
-        }
+        double maximum = Math.Max(10, selected.Count * 10);
         DrawScaleGrid(top, height, minimum, maximum);
         double Y(double value) => top + height *
             (maximum - Math.Clamp(value, minimum, maximum)) / (maximum - minimum);
@@ -1077,9 +1127,7 @@ internal sealed class TradingEnsembleChart : Border
     {
         if (!position.HasValue)
             return "—";
-        string value = _activeMode == TradingActiveMode.IndependentDeciles
-            ? position.Value.Value.ToString("0", CultureInfo.InvariantCulture)
-            : position.Value.Value.ToString("0.0", CultureInfo.InvariantCulture);
+        string value = position.Value.Value.ToString("0", CultureInfo.InvariantCulture);
         return $"{value} ({position.Value.Percentage:0.0}%)";
     }
 
@@ -1244,13 +1292,22 @@ internal sealed class TradingEnsembleChart : Border
     private void BeginActiveLineHint(
         FrameworkElement owner,
         string text,
-        Point point)
+        Point point,
+        int delayUnits = 1)
     {
         CloseActiveLineHint();
         _activeLineHintOwner = owner;
         _activeLineHintText.Inlines.Clear();
         _activeLineHintText.Inlines.Add(new Run(text));
         _activeLineHintPoint = point;
+        StartActiveLineHint(delayUnits);
+    }
+
+    private void StartActiveLineHint(int delayUnits = 1)
+    {
+        int units = Math.Max(1, delayUnits);
+        _activeLineHintTimer.Interval = TimeSpan.FromMilliseconds(
+            HoverHintUnitMilliseconds * units);
         _activeLineHintTimer.Start();
     }
 
@@ -1308,14 +1365,17 @@ internal sealed class TradingEnsembleChart : Border
                     double buy = Math.Max(0.0, scheduled.Value - carried.Value);
                     _activeLineHintText.Inlines.Add(new LineBreak());
                     _activeLineHintText.Inlines.Add(new Run(
-                        $"Перенесено с прошлой сессии: {FormatLots(carried.Value)}"));
+                        $"Перенесено с прошлой сессии: {FormatLots(carried.Value)} ({TruncatePercentage(carried.Percentage)}%)"));
                     _activeLineHintText.Inlines.Add(new LineBreak());
                     _activeLineHintText.Inlines.Add(new Run(buy > 0.0000001
                         ? $"Купить на открытии: +{FormatLots(buy)}"
                         : "Покупка на открытии: не требуется"));
                     _activeLineHintText.Inlines.Add(new LineBreak());
                     _activeLineHintText.Inlines.Add(new Run(
-                        $"Цель после открытия: {FormatLots(scheduled.Value)}"));
+                        $"Цель после открытия: {FormatLots(scheduled.Value)} ({TruncatePercentage(scheduled.Percentage)}%)")
+                    {
+                        FontWeight = FontWeights.SemiBold
+                    });
                     if (buy > 0.0000001)
                     {
                         _activeLineHintText.Inlines.Add(new LineBreak());
@@ -1326,7 +1386,7 @@ internal sealed class TradingEnsembleChart : Border
             }
         }
         _activeLineHintPoint = point;
-        _activeLineHintTimer.Start();
+        StartActiveLineHint();
     }
 
     private void BeginChandelierExecutionHint(
@@ -1437,11 +1497,15 @@ internal sealed class TradingEnsembleChart : Border
             }
         }
         _activeLineHintPoint = point;
-        _activeLineHintTimer.Start();
+        StartActiveLineHint();
     }
 
-    private bool CanShowLotPlan() =>
-        _activeMode == TradingActiveMode.IndependentDeciles || _selectedPackages.Count == 1;
+    private bool CanShowLotPlan() => _selectedPackages.Count > 0;
+
+    private static int TruncatePercentage(double percentage) =>
+        double.IsFinite(percentage)
+            ? (int)Math.Truncate(Math.Clamp(percentage, 0.0, 100.0))
+            : 0;
 
     private string FormatLotCount(double value) =>
         Math.Abs(value - Math.Round(value)) < 0.0000001

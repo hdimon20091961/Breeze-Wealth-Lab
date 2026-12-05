@@ -368,7 +368,8 @@ public static class BreezeEventModelNew
         new("U01","Repeated RSI release",0,true,"Current slow RSI lower release, previous release 5..15 bars ago with renewed saturation between; green body>=past median; signed B200 difference retained"),
         new("U02","Healthy to double break",0,true,"Yesterday bull order above all EMA, front>0 and Working density=30; today double EMA20/50 break and backwardation start"),
         new("U03","SPX monthly expiration",0,false,"Adjusted standard third-Friday SPX expiration; research-only calendar context with zero score weight"),
-        new("B15","Nasdaq Repair delayed window",7.5,false,"First70 or Confirmed75 starts/restarts a 96-session lifecycle; value 0 on days 1..48, 1 on days 49..64, 2/3 on days 65..96")
+        new("B15","Nasdaq Repair delayed window",7.5,false,"First70 or Confirmed75 starts/restarts a 96-session lifecycle; value 0 on days 1..48, 1 on days 49..64, 2/3 on days 65..96"),
+        new("B16","VXN volatility reversal window",10,false,"^VXN 8-session close range rank crosses 98% downward, then 25% downward within 1..3 sessions; QQQ drawdown from its 100-session closing high sets multiplier 1 below 1% or from 5%, otherwise 0.5; lifecycle value is multiplier on D01-09, 0.8 times multiplier on D10-11, then 0; a confirmed lifecycle survives later missing VXN")
     };
     private static readonly Dictionary<string,double> ResearchWeights = new(StringComparer.Ordinal)
     {
@@ -390,7 +391,7 @@ public static class BreezeEventModelNew
         ["Z01"]=0, ["Z03"]=10, ["Z04"]=0, ["I03"]=0, ["C01"]=10, ["C09"]=0,
         ["E07"]=0, ["P06"]=0, ["C02"]=0, ["C03"]=0, ["C07"]=0,
         ["C10"]=0, ["C11"]=0, ["C12"]=0, ["U01"]=0, ["U02"]=0, ["U03"]=0,
-        ["B15"]=7.5
+        ["B15"]=7.5, ["B16"]=10
     };
     private const string RuleFileName = "BreezeRules.json";
     private static readonly Lazy<double[][]> PresetWeightsFromRules = new(LoadPresetWeights);
@@ -465,6 +466,11 @@ public static class BreezeEventModelNew
     public static void ApplyNasdaqRepair(Row row, bool active, int barsSinceSignal)
     {
         row.Values["B15"] = NasdaqRepairDelayedValue(active, barsSinceSignal);
+    }
+
+    public static void ApplyVxnReversal(Row row, double lifecycleValue)
+    {
+        row.Values["B16"] = Math.Clamp(lifecycleValue, 0.0, 1.0);
     }
     public static bool IsSearch(string id) => ResearchWeight(id) != 0;
     public static readonly int[] SearchIndexes = Enumerable.Range(0,Features.Length).Where(i=>IsSearch(Features[i].Id)).ToArray();
@@ -694,6 +700,7 @@ public static class BreezeEventModelNew
             var analogues=completedCorrections.Where(x=>x.End>=i-252&&Math.Abs(x.Depth-localDd)<=2).OrderBy(x=>Math.Abs(x.Depth-localDd)).ThenByDescending(x=>x.End).ToArray();
             Set("B14",localDd>=3&&analogues.Length>0?Clip((analogues[0].Breadth.Average()-r.B.Average())/20):0);
             Set("B15",0); // Injected by the Nasdaq Repair lifecycle adapter when that history is available.
+            Set("B16",0); // Injected by the VXN lifecycle adapter when that event history is available.
             if(localDd>=3&&(correctionLow<0||localDd>correctionDepth)){correctionLow=i;correctionDepth=localDd;}
             if(correctionLow>=0&&r.Close>rows[correctionLow].Close*1.02){completedCorrections.Add((i,correctionDepth,(double[])rows[correctionLow].B.Clone()));correctionLow=-1;correctionDepth=0;}
             Set("P01",Math.Clamp(r.Body/2,-1,1)); Yes("P02",green&&r.Low<p.Low&&range>0&&wick/range>=0.4); Set("P03",atrMedian>0?Clip(r.Atr/atrMedian-1):0);
