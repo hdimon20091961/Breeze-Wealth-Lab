@@ -1,0 +1,154 @@
+{
+  "schema_version": "1.3.0",
+  "catalog_version": "1.0.0",
+  "updated": "2026-11-30",
+  "detector_descriptions_ru": {
+    "H01": "Первый зелёный бар: MyRSI ≤ −0,9, тело ≥ 10% диапазона дня, растут не менее трёх из четырёх широт.",
+    "H02": "В течение 6 сессий после H01: закрытие ниже минимума якорного дня и не менее трёх широт не растут.",
+    "H03": "Закрытие пересекает EMA20 вверх; 5 последних закрытий не ниже EMA50; EMA50 не падает; порядок EMA бычий.",
+    "H04": "B50 ниже 67,5 и снизилась минимум на 7,5 п.п. за 11 сессий; B200 выше 57,5 и выросла минимум на 2,5 п.п. за 35 сессий.",
+    "H05": "Не менее 4 сессий: цена ниже EMA20, MyRSI ниже −0,2, ближайший спред VIX выше 0,5%, а рабочее состояние Contango New не ниже Contango. Ролловер обнуляет возраст.",
+    "H06": "Цена ниже минимума предыдущих 20 сессий; B100 ≤ 10 и не хуже уровня широты на прежнем минимуме с допуском одного участника.",
+    "F01": "Скорости четырёх широт за 7 сессий согласованы минимум у трёх; средняя скорость и разброс проходят принятые пороги.",
+    "F02": "Три зазора и четыре наклона EMA за 4 сессии нормированы на ATRP; согласованы все семь компонентов.",
+    "F03": "Пик и дно ищутся в 63 сессиях; падение не менее 2%, восстановление не старше 20 сессий.",
+    "F04": "Объём к медиане предыдущих 10 сессий ≥ 1,5 и абсолютное движение цены ≥ 0,25 ATR; знак задаёт движение цены.",
+    "EMA": "+1 при EMA20>EMA50>EMA100>EMA200; −1 при обратном порядке; 0 в смешанном состоянии."
+  },
+  "status": "implemented_frozen",
+  "purpose": "Единый конфигурационный и документирующий источник Rules2.",
+  "invariants": [
+    "Исполняемые алгоритмы находятся в C#, но все веса, пороги, окна и торговые профили загружаются только из этого JSON.",
+    "Порядок и идентификаторы правил являются частью контракта.",
+    "Нулевой вес сохраняет исследовательский детектор, но исключает его из принятого счёта."
+  ],
+  "torchsharp_threshold_model": { "enabled": false, "note": "Для Rules2 не применяется." },
+  "torchsharp_research_matrix": [],
+  "field_guide": {
+    "detector.parameters": "Типизированные параметры исполняемого детектора.",
+    "breeze.weights": "Вклад признака в Rules2; сейчас одинаков для Soft, Standard и Hard.",
+    "scoring.profiles": "Пороги входа и выхода после нормализации в диапазон 0..100."
+  },
+  "scoring": {
+    "formula": "weighted_sum / sum(abs(nonzero weights)); raw_score = 50 + 50 * normalized_sum",
+    "normalization": "reachable_raw_range_to_0_100",
+    "weights_source": "rules[].breeze.weights",
+    "profiles": {
+      "soft": { "entry": 50.0, "exit": 50.0 },
+      "standard": { "entry": 55.0, "exit": 50.0 },
+      "hard": { "entry": 55.0, "exit": 53.75 }
+    }
+  },
+  "rules": [
+    {
+      "number": 1, "id": "H01",
+      "names": { "ru": "Ранний поворот при нижнем MyRSI", "code": "H01" },
+      "classification": { "family": "H", "kind": "rules2" },
+      "detector": { "implemented_formula": "First green bar with MyRSI saturation, minimum bullish body fraction and rising breadth confirmation", "output": "daily feature, 0..1", "calculation_status": "implemented", "display_direction": 1,
+        "parameters": { "saturation_threshold": -0.9, "rising_breadths": 3, "minimum_bullish_body_fraction": 0.10 } },
+      "breeze": { "enabled": true, "frozen": true, "weight_unit": "rules2_raw_weight", "weights": { "soft": 1.0, "standard": 1.0, "hard": 1.0 }, "lifecycle": "daily" },
+      "torchsharp": { "enabled": false, "weight_threshold_pp": 0, "weight_status": "not_applicable", "activation": { "mode": "daily", "duration_bars": null, "duration_candidates": [], "retrigger": "new_observation", "cancellation": "when_value_returns_to_zero", "status": "rules2" }, "note": "" },
+      "documentation": { "source": "Rules2 frozen research engine", "source_time": { "start": "", "end": "" }, "meaning": "Раннее восстановление цены и внутренней широты из нижнего насыщения.", "proposed_definition": "Первый зелёный бар при нижнем MyRSI и подтверждении широтами.", "lifecycle": "Ежедневный расчёт по доступным данным.", "unresolved": "" }
+    },
+    {
+      "number": 2, "id": "H02",
+      "names": { "ru": "Подтверждённый срыв раннего восстановления", "code": "H02" },
+      "classification": { "family": "H", "kind": "rules2" },
+      "detector": { "implemented_formula": "Within watch window after H01, close below anchor low with falling breadth confirmation", "output": "daily feature, 0..1", "calculation_status": "implemented", "display_direction": -1,
+        "parameters": { "watch_sessions": 6, "falling_breadths": 3 } },
+      "breeze": { "enabled": true, "frozen": true, "weight_unit": "rules2_raw_weight", "weights": { "soft": -4.5, "standard": -4.5, "hard": -4.5 }, "lifecycle": "H01 watch window" },
+      "torchsharp": { "enabled": false, "weight_threshold_pp": 0, "weight_status": "not_applicable", "activation": { "mode": "window", "duration_bars": 6, "duration_candidates": [], "retrigger": "H01", "cancellation": "window_expires", "status": "rules2" }, "note": "" },
+      "documentation": { "source": "Rules2 frozen research engine", "source_time": { "start": "", "end": "" }, "meaning": "Штраф за подтверждённую неудачу раннего разворота.", "proposed_definition": "Срыв восстановления в окне после H01.", "lifecycle": "До шести торговых сессий после H01.", "unresolved": "" }
+    },
+    {
+      "number": 3, "id": "H03",
+      "names": { "ru": "Возврат над EMA20 при удержанной EMA50", "code": "H03" },
+      "classification": { "family": "H", "kind": "rules2" },
+      "detector": { "implemented_formula": "Close crosses above EMA20 while EMA50 is held, EMA50 slope is valid and bull order is required", "output": "daily feature, 0..1", "calculation_status": "implemented", "display_direction": 1,
+        "parameters": { "hold_sessions": 5, "slope_lookback": 5, "minimum_slope_tr": 0.0, "cross_margin_fraction": 0.0, "ema50_tolerance_fraction": 0.0, "require_bull_order": true } },
+      "breeze": { "enabled": true, "frozen": true, "weight_unit": "rules2_raw_weight", "weights": { "soft": 1.0, "standard": 1.0, "hard": 1.0 }, "lifecycle": "daily" },
+      "torchsharp": { "enabled": false, "weight_threshold_pp": 0, "weight_status": "not_applicable", "activation": { "mode": "daily", "duration_bars": null, "duration_candidates": [], "retrigger": "new_observation", "cancellation": "when_value_returns_to_zero", "status": "rules2" }, "note": "" },
+      "documentation": { "source": "Rules2 frozen research engine", "source_time": { "start": "", "end": "" }, "meaning": "Возобновление роста после неглубокой коррекции.", "proposed_definition": "Возврат над EMA20 с удержанием EMA50.", "lifecycle": "Ежедневный расчёт.", "unresolved": "" }
+    },
+    {
+      "number": 4, "id": "H04",
+      "names": { "ru": "Слабая быстрая широта при устойчивой долгой", "code": "H04" },
+      "classification": { "family": "H", "kind": "rules2" },
+      "detector": { "implemented_formula": "B50 weak and declining over short window while B200 is strong and rising over long window", "output": "daily feature, 0..1", "calculation_status": "implemented", "display_direction": -1,
+        "parameters": { "short_lookback": 11, "long_lookback": 35, "b50_level": 67.5, "b200_level": 57.5, "minimum_b50_decline": 7.5, "minimum_b200_increase": 2.5 } },
+      "breeze": { "enabled": true, "frozen": true, "weight_unit": "rules2_raw_weight", "weights": { "soft": -2.5, "standard": -2.5, "hard": -2.5 }, "lifecycle": "daily" },
+      "torchsharp": { "enabled": false, "weight_threshold_pp": 0, "weight_status": "not_applicable", "activation": { "mode": "daily", "duration_bars": null, "duration_candidates": [], "retrigger": "new_observation", "cancellation": "when_value_returns_to_zero", "status": "rules2" }, "note": "" },
+      "documentation": { "source": "Rules2 frozen research engine", "source_time": { "start": "", "end": "" }, "meaning": "Расхождение краткосрочной и долгосрочной широты.", "proposed_definition": "Ослабление B50 при устойчивой B200.", "lifecycle": "Ежедневный расчёт.", "unresolved": "" }
+    },
+    {
+      "number": 5, "id": "H05",
+      "names": { "ru": "Ценовой стресс при сохраняющемся контанго VIX", "code": "H05" },
+      "classification": { "family": "H", "kind": "rules2" },
+      "detector": { "implemented_formula": "Persistent close below EMA20 and low MyRSI while front VIX spread and adjusted curve remain non-backwardated", "output": "daily feature, 0..1", "calculation_status": "implemented", "display_direction": -1,
+        "parameters": { "minimum_age_sessions": 4, "rsi_upper_level": -0.2, "ema20_margin_fraction": 0.0, "minimum_front_spread_pct": 0.5, "minimum_m1_days": 0 } },
+      "breeze": { "enabled": true, "frozen": true, "weight_unit": "rules2_raw_weight", "weights": { "soft": -0.25, "standard": -0.25, "hard": -0.25 }, "lifecycle": "persistent episode; VIX roll resets age" },
+      "torchsharp": { "enabled": false, "weight_threshold_pp": 0, "weight_status": "not_applicable", "activation": { "mode": "persistent", "duration_bars": null, "duration_candidates": [], "retrigger": "new_observation", "cancellation": "condition_or_roll", "status": "rules2" }, "note": "" },
+      "documentation": { "source": "Rules2 frozen research engine", "source_time": { "start": "", "end": "" }, "meaning": "Стресс цены, который скорректированная кривая VIX ещё не подтверждает бэквордацией.", "proposed_definition": "Ценовой стресс при сохраняющемся контанго.", "lifecycle": "Возраст эпизода сбрасывается ролловером.", "unresolved": "" }
+    },
+    {
+      "number": 6, "id": "H06",
+      "names": { "ru": "Новый минимум без ухудшения низкой широты", "code": "H06" },
+      "classification": { "family": "H", "kind": "rules2" },
+      "detector": { "implemented_formula": "New price low over lookback while eligible B100 remains low but does not deteriorate beyond participant tolerance", "output": "daily feature, 0..1", "calculation_status": "implemented", "display_direction": 1,
+        "parameters": { "price_lookback": 20, "breadth_upper_level": 10.0, "participant_tolerance_steps": 1.0, "extra_tolerance_points": 0.0, "minimum_price_break_fraction": 0.0 } },
+      "breeze": { "enabled": true, "frozen": true, "weight_unit": "rules2_raw_weight", "weights": { "soft": 0.0, "standard": 0.0, "hard": 0.0 }, "lifecycle": "daily research detector" },
+      "torchsharp": { "enabled": false, "weight_threshold_pp": 0, "weight_status": "not_applicable", "activation": { "mode": "daily", "duration_bars": null, "duration_candidates": [], "retrigger": "new_observation", "cancellation": "when_value_returns_to_zero", "status": "rules2" }, "note": "" },
+      "documentation": { "source": "Rules2 frozen research engine", "source_time": { "start": "", "end": "" }, "meaning": "Исследовательский фактор с нулевым весом в принятой Rules2.", "proposed_definition": "Новый минимум цены без нового ухудшения низкой широты.", "lifecycle": "Ежедневный расчёт.", "unresolved": "Вес равен нулю." }
+    },
+    {
+      "number": 7, "id": "F01",
+      "names": { "ru": "Согласованная скорость четырёх широт", "code": "F01" },
+      "classification": { "family": "F", "kind": "rules2" },
+      "detector": { "implemented_formula": "Agreement and normalized mean velocity of four breadth series over configured lookback", "output": "daily feature, -1..1", "calculation_status": "implemented", "display_direction": 1,
+        "parameters": { "lookback_sessions": 7, "speed_scale_points_per_session": 1.5, "minimum_agreement_count": 3, "maximum_velocity_spread": 5.0, "minimum_mean_absolute_speed": 0.5 } },
+      "breeze": { "enabled": true, "frozen": true, "weight_unit": "rules2_raw_weight", "weights": { "soft": 0.5, "standard": 0.5, "hard": 0.5 }, "lifecycle": "daily" },
+      "torchsharp": { "enabled": false, "weight_threshold_pp": 0, "weight_status": "not_applicable", "activation": { "mode": "daily", "duration_bars": null, "duration_candidates": [], "retrigger": "new_observation", "cancellation": "when_value_returns_to_zero", "status": "rules2" }, "note": "" },
+      "documentation": { "source": "Rules2 frozen research engine", "source_time": { "start": "", "end": "" }, "meaning": "Направление и согласованность движения внутренней широты.", "proposed_definition": "Согласованная скорость четырёх широт.", "lifecycle": "Ежедневный расчёт.", "unresolved": "" }
+    },
+    {
+      "number": 8, "id": "F02",
+      "names": { "ru": "Согласованные расстояния и наклоны EMA", "code": "F02" },
+      "classification": { "family": "F", "kind": "rules2" },
+      "detector": { "implemented_formula": "ATR-normalized EMA gaps and slopes with configured agreement and strength thresholds", "output": "daily feature, -1..1", "calculation_status": "implemented", "display_direction": 1,
+        "parameters": { "slope_lookback_sessions": 4, "strength_scale": 1.5, "slope_multiplier": 5.0, "minimum_agreement_count": 7, "minimum_strength": 0.25 } },
+      "breeze": { "enabled": true, "frozen": true, "weight_unit": "rules2_raw_weight", "weights": { "soft": 1.75, "standard": 1.75, "hard": 1.75 }, "lifecycle": "daily" },
+      "torchsharp": { "enabled": false, "weight_threshold_pp": 0, "weight_status": "not_applicable", "activation": { "mode": "daily", "duration_bars": null, "duration_candidates": [], "retrigger": "new_observation", "cancellation": "when_value_returns_to_zero", "status": "rules2" }, "note": "" },
+      "documentation": { "source": "Rules2 frozen research engine", "source_time": { "start": "", "end": "" }, "meaning": "Сила и согласованность веера EMA.", "proposed_definition": "Согласованные расстояния и наклоны EMA.", "lifecycle": "Ежедневный расчёт.", "unresolved": "" }
+    },
+    {
+      "number": 9, "id": "F03",
+      "names": { "ru": "Асимметрия падения и восстановления", "code": "F03" },
+      "classification": { "family": "F", "kind": "rules2" },
+      "detector": { "implemented_formula": "Fall/recovery asymmetry from a peak and trough within the fixed 63-session search window", "output": "daily feature, -1..1", "calculation_status": "implemented", "display_direction": 1,
+        "parameters": { "minimum_drawdown_fraction": 0.02, "minimum_recovery_fraction": 0.0, "minimum_fall_age": 0, "maximum_recovery_age": 20, "asymmetry_scale": 1.0, "peak_lookback_sessions": 63 } },
+      "breeze": { "enabled": true, "frozen": true, "weight_unit": "rules2_raw_weight", "weights": { "soft": 0.0, "standard": 0.0, "hard": 0.0 }, "lifecycle": "daily research detector" },
+      "torchsharp": { "enabled": false, "weight_threshold_pp": 0, "weight_status": "not_applicable", "activation": { "mode": "daily", "duration_bars": null, "duration_candidates": [], "retrigger": "new_observation", "cancellation": "when_value_returns_to_zero", "status": "rules2" }, "note": "" },
+      "documentation": { "source": "Rules2 frozen research engine", "source_time": { "start": "", "end": "" }, "meaning": "Исследовательский фактор с нулевым весом в принятой Rules2.", "proposed_definition": "Асимметрия скорости падения и восстановления.", "lifecycle": "Ежедневный расчёт.", "unresolved": "Вес равен нулю." }
+    },
+    {
+      "number": 10, "id": "F04",
+      "names": { "ru": "Относительный объём SPY и движение цены", "code": "F04" },
+      "classification": { "family": "F", "kind": "rules2" },
+      "detector": { "implemented_formula": "Relative SPY volume versus rolling median combined with ATR-normalized signed price move", "output": "daily feature, -1..1", "calculation_status": "implemented", "display_direction": -1,
+        "parameters": { "median_lookback_sessions": 10, "volume_ratio_cap": 2.0, "minimum_price_move_atr": 0.25, "feature_scale": 0.5, "minimum_volume_ratio": 1.5 } },
+      "breeze": { "enabled": true, "frozen": true, "weight_unit": "rules2_raw_weight", "weights": { "soft": -1.0, "standard": -1.0, "hard": -1.0 }, "lifecycle": "daily" },
+      "torchsharp": { "enabled": false, "weight_threshold_pp": 0, "weight_status": "not_applicable", "activation": { "mode": "daily", "duration_bars": null, "duration_candidates": [], "retrigger": "new_observation", "cancellation": "when_value_returns_to_zero", "status": "rules2" }, "note": "" },
+      "documentation": { "source": "Rules2 frozen research engine", "source_time": { "start": "", "end": "" }, "meaning": "Подтверждение движения повышенным объёмом; принятый вес имеет обратный знак.", "proposed_definition": "Относительный объём и движение цены.", "lifecycle": "Ежедневный расчёт.", "unresolved": "" }
+    },
+    {
+      "number": 11, "id": "EMA",
+      "names": { "ru": "Контекст порядка четырёх EMA", "code": "EMA" },
+      "classification": { "family": "EMA", "kind": "rules2" },
+      "detector": { "implemented_formula": "+1 for EMA20>EMA50>EMA100>EMA200; -1 for reverse order; otherwise 0", "output": "daily feature, -1..1", "calculation_status": "implemented", "display_direction": -1, "parameters": {} },
+      "breeze": { "enabled": true, "frozen": true, "weight_unit": "rules2_raw_weight", "weights": { "soft": -1.5, "standard": -1.5, "hard": -1.5 }, "lifecycle": "daily" },
+      "torchsharp": { "enabled": false, "weight_threshold_pp": 0, "weight_status": "not_applicable", "activation": { "mode": "daily", "duration_bars": null, "duration_candidates": [], "retrigger": "new_observation", "cancellation": "when_value_returns_to_zero", "status": "rules2" }, "note": "" },
+      "documentation": { "source": "Rules2 frozen research engine", "source_time": { "start": "", "end": "" }, "meaning": "Отдельный контекст порядка средних, реально участвующий в формуле Rules2.", "proposed_definition": "Контекст порядка четырёх EMA.", "lifecycle": "Ежедневный расчёт.", "unresolved": "" }
+    }
+  ],
+  "additional_states": []
+}

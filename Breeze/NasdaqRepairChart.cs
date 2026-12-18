@@ -12,10 +12,11 @@ namespace BreezeVL;
 internal enum NasdaqRepairViewMode
 {
     Repair,
-    VxnReversal
+    VxnReversal,
+    StockDrawdowns
 }
 
-internal sealed class NasdaqRepairChart : Border
+internal sealed partial class NasdaqRepairChart : Border
 {
     private readonly Canvas _canvas = new();
     private PriceSeries? _spy;
@@ -35,6 +36,7 @@ internal sealed class NasdaqRepairChart : Border
     private DateTime? _cursorDate;
     private bool _cursorPinned;
     private IReadOnlyList<NasdaqRepairPoint> _rendered = [];
+    private IReadOnlyList<DateTime> _renderedDates = [];
     private IReadOnlyList<VxnReversalPoint> _renderedVxn = [];
     private double _left;
     private double _width;
@@ -159,7 +161,7 @@ internal sealed class NasdaqRepairChart : Border
     public bool TryBeginPaneResize(Point point)
     {
         if (_paneContentHeight <= 0) return false;
-        if (_mode == NasdaqRepairViewMode.VxnReversal)
+        if (_mode != NasdaqRepairViewMode.Repair)
         {
             _activeDivider = Math.Abs(point.Y - _firstDividerY) <= 8 ? 1 : 0;
             return _activeDivider != 0;
@@ -174,7 +176,7 @@ internal sealed class NasdaqRepairChart : Border
         if (_activeDivider == 0 || _paneContentHeight <= 0) return;
         double ratio = Math.Clamp((point.Y - _top - (_activeDivider == 2 ? 15.0 : 5.0)) /
                                   _paneContentHeight, 0.10, 0.90);
-        if (_mode == NasdaqRepairViewMode.VxnReversal)
+        if (_mode != NasdaqRepairViewMode.Repair)
         {
             _priceShare = Math.Clamp(ratio, 0.30, 0.85);
             RenderSeries();
@@ -191,6 +193,9 @@ internal sealed class NasdaqRepairChart : Border
     public void SetMessage(string title, string message)
     {
         _rendered = [];
+        _renderedDates = [];
+        _cursorLine = null;
+        _paneContentHeight = 0;
         _canvas.Children.Clear();
         AddText(title, 12, 9, 15, Color.FromRgb(32, 82, 49), FontWeights.SemiBold);
         AddText(message, 12, 38, 13, Color.FromRgb(90, 105, 96), FontWeights.Normal);
@@ -199,11 +204,17 @@ internal sealed class NasdaqRepairChart : Border
     private void RenderSeries()
     {
         CloseEventHint();
+        if (_mode == NasdaqRepairViewMode.StockDrawdowns)
+        {
+            RenderStockDrawdowns();
+            return;
+        }
         if (_series is null || ActualWidth < 120 || ActualHeight < 260) return;
         _rendered = _series.Points
             .Where(point => !_viewportStart.HasValue || point.Date >= _viewportStart.Value)
             .Where(point => !_viewportEnd.HasValue || point.Date <= _viewportEnd.Value)
             .ToList();
+        _renderedDates = _rendered.Select(point => point.Date).ToArray();
         if (_rendered.Count < 2) return;
 
         if (_mode == NasdaqRepairViewMode.VxnReversal)
@@ -601,9 +612,9 @@ internal sealed class NasdaqRepairChart : Border
     {
         if (!enabled) return;
         var values = new List<(int Index, PricePoint Price)>();
-        for (int index = 0; index < _rendered.Count; index++)
+        for (int index = 0; index < _renderedDates.Count; index++)
         {
-            if (byDate.TryGetValue(_rendered[index].Date, out PricePoint? price))
+            if (byDate.TryGetValue(_renderedDates[index], out PricePoint? price))
                 values.Add((index, price));
         }
         if (values.Count < 2) return;
@@ -822,17 +833,17 @@ internal sealed class NasdaqRepairChart : Border
 
     private void DrawDateLabels(Func<int, double> x)
     {
-        int step = Math.Max(1, _rendered.Count / 6);
-        for (int index = 0; index < _rendered.Count; index += step)
-            AddText(_rendered[index].Date.ToString("yyyy-MM-dd"), x(index) - 27, _plotBottom + 4, 9, Color.FromRgb(82, 92, 85), FontWeights.Normal);
+        int step = Math.Max(1, _renderedDates.Count / 6);
+        for (int index = 0; index < _renderedDates.Count; index += step)
+            AddText(_renderedDates[index].ToString("yyyy-MM-dd"), x(index) - 27, _plotBottom + 4, 9, Color.FromRgb(82, 92, 85), FontWeights.Normal);
     }
 
     private void ChartMouseMove(object sender, MouseEventArgs e)
     {
-        if (_cursorPinned || _rendered.Count == 0 || _width <= 0) return;
+        if (_cursorPinned || _renderedDates.Count == 0 || _width <= 0) return;
         double px = Math.Clamp(e.GetPosition(_canvas).X, _left, _left + _width);
-        int index = Math.Clamp((int)Math.Round((px - _left) / _width * _slots), 0, _rendered.Count - 1);
-        _cursorDate = _rendered[index].Date;
+        int index = Math.Clamp((int)Math.Round((px - _left) / _width * _slots), 0, _renderedDates.Count - 1);
+        _cursorDate = _renderedDates[index];
         DrawCursor();
         CursorDateChanged?.Invoke(_cursorDate.Value);
     }
@@ -840,8 +851,8 @@ internal sealed class NasdaqRepairChart : Border
     private void DrawCursor()
     {
         if (_cursorLine is not null) _canvas.Children.Remove(_cursorLine);
-        if (!_cursorDate.HasValue || _rendered.Count == 0 || _width <= 0) return;
-        int index = FindNearestIndex(_rendered, _cursorDate.Value);
+        if (!_cursorDate.HasValue || _renderedDates.Count == 0 || _width <= 0) return;
+        int index = FindNearestIndex(_renderedDates, _cursorDate.Value);
         double px = _left + _width * index / _slots;
         _cursorLine = new Line
         {
@@ -853,18 +864,18 @@ internal sealed class NasdaqRepairChart : Border
         Panel.SetZIndex(_cursorLine, 1000); _canvas.Children.Add(_cursorLine);
     }
 
-    private static int FindNearestIndex(IReadOnlyList<NasdaqRepairPoint> points, DateTime date)
+    private static int FindNearestIndex(IReadOnlyList<DateTime> points, DateTime date)
     {
         int low = 0, high = points.Count - 1;
         while (low <= high)
         {
             int middle = low + (high - low) / 2;
-            if (points[middle].Date == date) return middle;
-            if (points[middle].Date < date) low = middle + 1; else high = middle - 1;
+            if (points[middle] == date) return middle;
+            if (points[middle] < date) low = middle + 1; else high = middle - 1;
         }
         if (low <= 0) return 0;
         if (low >= points.Count) return points.Count - 1;
-        return Math.Abs((points[low - 1].Date - date).Ticks) <= Math.Abs((points[low].Date - date).Ticks) ? low - 1 : low;
+        return Math.Abs((points[low - 1] - date).Ticks) <= Math.Abs((points[low] - date).Ticks) ? low - 1 : low;
     }
 
     private void AddText(string text, double x, double y, double size, Color color, FontWeight weight)

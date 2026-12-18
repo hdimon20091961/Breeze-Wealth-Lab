@@ -24,7 +24,8 @@ internal static class ResearchHoldConfidenceCalculator
     public static bool TryCalculate(int profile, NasdaqRepairSeries? repairSeries,
         VxnReversalSeries? vxnSeries,
         out HoldConfidenceSeries series, out string error,
-        out ResearchCalculationFailure failure)
+        out ResearchCalculationFailure failure,
+        IReadOnlyDictionary<DateTime, int>? stockDrawdownStages = null)
     {
         try
         {
@@ -48,12 +49,19 @@ internal static class ResearchHoldConfidenceCalculator
                     repairPoint?.BarsSinceSignal ?? -1);
                 vxnByDate.TryGetValue(row.Date.Date, out VxnReversalPoint? vxnPoint);
                 M.ApplyVxnReversal(row, vxnPoint?.ScoreValue ?? 0.0);
-                double value = M.ScoreRow(row, weights, BiasPct);
+                double baseScore = M.ScoreRow(row, weights, BiasPct);
+                int lots = stockDrawdownStages is not null &&
+                    stockDrawdownStages.TryGetValue(row.Date.Date, out int stage) ? stage : -1;
+                double value = Math.Clamp(baseScore + Sp500StockDrawdowns.DefaultPoints(lots), 0.0, 100.0);
+                double drawdownPoints = value - baseScore;
                 var contributions = M.Features
                     .Select((feature, index) => new Contribution(
                         feature.Id, feature.Name, weights[index] * row.Get(feature.Id)))
                     .Where(item => Math.Abs(item.Value) > 0.0000001)
-                    .ToArray();
+                    .ToList();
+                if (drawdownPoints > 0)
+                    contributions.Add(new Contribution(Sp500StockDrawdowns.Name,
+                        Sp500StockDrawdowns.Name, drawdownPoints));
                 string support = DescribeContribution(contributions
                     .Where(item => item.Value > 0)
                     .OrderByDescending(item => item.Value)
@@ -86,12 +94,15 @@ internal static class ResearchHoldConfidenceCalculator
                     NegativeState(row, weights, "T", "E", "P", "V", "C"),
                     $"{HumanLanguage.Profile(profileName)} модель: оценка {value:F1} балла из 100; " +
                     $"положительный фактор — {support}; отрицательный фактор — {risk}." +
-                    DescribeNasdaqRepair(repairPoint) + DescribeVxn(vxnPoint),
+                    DescribeNasdaqRepair(repairPoint) + DescribeVxn(vxnPoint) +
+                    (lots > 0 ? $" {Sp500StockDrawdowns.Name}: +{drawdownPoints:F1} балла." : ""),
                     profileName,
                     support,
                     risk,
                     active,
-                    topContributions));
+                    topContributions,
+                    ScoreBeforeStockDrawdowns: baseScore,
+                    StockDrawdownLots: lots));
             }
             if (points.Count == 0)
                 throw new InvalidOperationException("The research model produced no usable dates after its 252-bar warm-up.");

@@ -34,7 +34,9 @@ internal sealed record BreadthCalculationResult(
     int RequestedHistoryCount,
     int LoadedHistoryCount,
     int UnavailableHistoryCount,
-    int FailedHistoryCount);
+    int FailedHistoryCount,
+    IReadOnlyDictionary<DateTime, Sp500StockDrawdowns.Counts> StockDrawdowns,
+    Sp500StockDrawdowns.Source? StockDrawdownSource);
 
 internal sealed record PricePoint(
     DateTime Date,
@@ -68,7 +70,8 @@ internal static class BreadthCalculator
         DateTime startDate,
         DateTime endDate,
         IProgress<BreadthProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeStockDrawdowns = false)
     {
         var warmupStart = startDate.AddDays(-(periods.Max() * 2 + 30));
         IEnumerable<string> currentSymbols = dataSet.Symbols ?? [];
@@ -230,6 +233,9 @@ internal static class BreadthCalculator
         var counts = periods.ToDictionary(
             period => period,
             _ => new Dictionary<DateTime, (int Open, int High, int Low, int Close, int Eligible)>());
+        var drawdowns = new Dictionary<DateTime, Sp500StockDrawdowns.Counts>();
+        var membershipBySymbol = membershipRanges.GroupBy(range => range.Symbol, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
         object mergeGate = new();
 
         int completed = 0;
@@ -247,6 +253,24 @@ internal static class BreadthCalculator
         {
             if (bars.Count == 0)
                 return localCounts;
+
+            if (includeStockDrawdowns)
+            {
+                var observations = new Dictionary<DateTime, Sp500StockDrawdowns.Counts>();
+                DateRange[]? membership = membershipBySymbol.TryGetValue(bars.Symbol, out var dated)
+                    ? dated : bars.ExecutableRanges?.ToArray();
+                Sp500StockDrawdowns.Count(bars, membership, startDate, endDate, observations);
+                lock (mergeGate)
+                {
+                    foreach (var (date, observed) in observations)
+                    {
+                        drawdowns.TryGetValue(date, out var previous);
+                        drawdowns[date] = new Sp500StockDrawdowns.Counts(
+                            previous.Eligible + observed.Eligible, previous.NearHigh + observed.NearHigh,
+                            previous.InDrawdown + observed.InDrawdown);
+                    }
+                }
+            }
 
             var prefix = new double[bars.Count + 1];
             for (int index = 0; index < bars.Count; index++)
@@ -330,7 +354,9 @@ internal static class BreadthCalculator
             symbols.Count,
             histories.Count,
             unavailable,
-            failed);
+            failed,
+            drawdowns,
+            includeStockDrawdowns ? new Sp500StockDrawdowns.Source(histories, membershipBySymbol, startDate, endDate) : null);
     }
 
     public static PriceSeries LoadSp500Price(DataSet dataSet, DateTime startDate, DateTime endDate)

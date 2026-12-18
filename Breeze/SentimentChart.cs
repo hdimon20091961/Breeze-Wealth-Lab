@@ -126,6 +126,9 @@ internal sealed class SentimentChart : Border
 
     public static Color ColorFor(SentimentIndicator indicator) => indicator switch
     {
+        SentimentIndicator.Zz1 => Color.FromRgb(22, 107, 62),
+        SentimentIndicator.Zz2 => Color.FromRgb(201, 88, 25),
+        SentimentIndicator.Zz3 => Color.FromRgb(90, 68, 166),
         SentimentIndicator.CnnFearGreed => Color.FromRgb(35, 92, 158),
         SentimentIndicator.RiskMeasure => Color.FromRgb(196, 54, 54),
         SentimentIndicator.PanicEuphoria => Color.FromRgb(126, 75, 174),
@@ -335,6 +338,10 @@ internal sealed class SentimentChart : Border
                 };
                 _canvas.Children.Add(line);
             }
+            // У временного ряда на каждой дате может быть только одно значение.
+            // Переход 0↔1 соединяет точки двух соседних баров; дополнительная
+            // вертикальная точка на координате нового бара была бы ложным вторым
+            // значением той же даты.
             line.Points.Add(new Point(x(index), y(value)));
         }
     }

@@ -1,7 +1,15 @@
-# Market Breeze 0.12.0
+# Market Breeze 0.14.0
 
-В комплекте от 28.11.2026 находятся Breeze.dll и Breeze.Strategies.dll версии
-0.12.0, актуальные Rules, Event Catalog и внешняя справка.
+В комплект входят Breeze.dll и Breeze.Strategies.dll версии 0.14.0,
+каталоги Rules1 и Rules2, Event Catalog и внешняя справка.
+
+## Изменения 0.14.0
+
+- Группа All Breeze и отдельные вкладки Nasdaq Repair и VXN Reversal.
+- S&P 500 Stock Drawdowns с четырьмя готовыми режимами, независимыми событиями,
+  трёхступенчатым отображением позиции и единым курсором.
+- События широты в Fuzzy map с указанием фактической доли и порога, вес в Rules1 и Rules2 равен нулю.
+- Обновлены справка и представления графиков Fuzzy map и Sentiment.
 
 ## Изменения 0.12.0
 
@@ -49,7 +57,7 @@ research/ensemble_fix_20261102 и research/ensemble_parity_20261102.
 - `Breeze.dll` — Client Extension Market Breeze;
 - `Breeze.Strategies.dll` — библиотека стратегий;
 - `BreezeHelp.html` — встроенная справка;
-- `BreezeRules.json` — исполняемый каталог правил;
+- `BreezeRules.json` и `BreezeRules2.json` — исполняемые каталоги правил;
 - `BreezeEventCatalog.json` — полный каталог исследований;
 - `Indicators.JohnEhlers_8Wealth.dll` — реплики индикаторов John Ehlers для
   Wealth-Lab 8, включая используемые классы с суффиксом `_rep`;
@@ -67,7 +75,7 @@ C:\Program Files\Quantacula, LLC\WealthLab 8:
 - Breeze.dll — Client Extension;
 - Breeze.Strategies.dll — библиотека стратегий;
 - BreezeHelp.html — справка;
-- BreezeRules.json — правила скоринга;
+- BreezeRules.json и BreezeRules2.json — правила скоринга;
 - BreezeEventCatalog.json — каталог исследований;
 - Indicators.JohnEhlers_8Wealth.dll — реплики индикаторов John Ehlers.
 

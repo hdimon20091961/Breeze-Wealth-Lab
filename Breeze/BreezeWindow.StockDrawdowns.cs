@@ -1,0 +1,314 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+
+namespace BreezeVL;
+
+public partial class BreezeWindow
+{
+    private readonly TabItem _vxnReversalTab = new()
+    {
+        Header = new TextBlock { Text = "VXN Reversal", Width = 112, TextAlignment = TextAlignment.Center }
+    };
+
+    private Sp500StockDrawdowns.Source? _stockDrawdownSource;
+    private IReadOnlyDictionary<DateTime, Sp500StockDrawdowns.Counts>? _stockDefaultCounts;
+    private IReadOnlyDictionary<DateTime, Sp500StockDrawdowns.Day>? _stockDrawdownDays;
+    private Sp500StockDrawdowns.Settings _stockSettings = Sp500StockDrawdowns.Settings.Default;
+    private int _stockDrawdownGeneration;
+    private bool _changingStockPreset;
+    private static readonly (string Name, Sp500StockDrawdowns.Settings Settings)[] StockPresets =
+    [
+        ("Wealth-Lab Optimization", Sp500StockDrawdowns.Settings.Default),
+        ("Sentiment Trader 5%/85%", new(48, 5, 85, false, false, 99, false, 17)),
+        ("Sentiment Trader 10%/66%", new(48, 10, 66, false, false, 99, false, 17)),
+        ("Sentiment Trader 20%/40%", new(48, 20, 40, false, false, 99, false, 17))
+    ];
+    private record StockEvent(string Name, int Depth, int Threshold, DateTime SignalDate, double Breadth,
+        DateTime? EntryDate, string Kind);
+    private record StockPresetResult(
+        Dictionary<Sp500StockDrawdowns.Settings, Dictionary<DateTime, Sp500StockDrawdowns.Day>> Days,
+        Dictionary<DateTime, List<StockEvent>> Signals,
+        Dictionary<DateTime, List<StockEvent>> Entries);
+    private Task<StockPresetResult>? _stockPresetTask;
+    private StockPresetResult? _stockPresetResult;
+
+    private object? SelectedAnalysisTab => ReferenceEquals(BreadthTabs.SelectedItem, AllBreezeTab)
+        ? AllBreezeTabs.SelectedItem : BreadthTabs.SelectedItem;
+
+    private void MoveNasdaqPage(bool showVxn)
+    {
+        TabItem destination = showVxn ? _vxnReversalTab : NasdaqRepairTab;
+        TabItem source = showVxn ? NasdaqRepairTab : _vxnReversalTab;
+        if (source.Content is UIElement page && destination.Content is null)
+        {
+            source.Content = null;
+            destination.Content = page;
+        }
+        NasdaqRepairMode.SelectedIndex = showVxn ? 1 : 0;
+    }
+
+    private void InitializeStockDrawdownsControls()
+    {
+        StockDrawdownsPeak.ItemsSource = new[] { 24, 36, 48, 64 };
+        StockDrawdownsDepth.ItemsSource = new[] { 4, 5, 6, 8, 10, 12, 14, 16, 20 };
+        StockDrawdownsEntry.ItemsSource = Enumerable.Range(8, 12).Select(value => value * 5).Append(66).Order().ToArray();
+        StockDrawdownsPreset.ItemsSource = StockPresets.Select(preset => preset.Name).ToArray();
+        StockDrawdownsTop.ItemsSource = Enumerable.Range(90, 10);
+        StockDrawdownsLow.ItemsSource = Enumerable.Range(10, 11);
+        StockDrawdownsPeak.SelectedItem = _stockSettings.PeakSessions;
+        StockDrawdownsDepth.SelectedItem = _stockSettings.DrawdownDepth;
+        StockDrawdownsEntry.SelectedItem = _stockSettings.EntryLevel;
+        StockDrawdownsTop.SelectedItem = _stockSettings.TopLevel;
+        StockDrawdownsLow.SelectedItem = _stockSettings.LowLevel;
+        StockDrawdownsConfirm.IsChecked = _stockSettings.Confirm;
+        StockDrawdownsUseTop.IsChecked = _stockSettings.UseTop;
+        StockDrawdownsUseLow.IsChecked = _stockSettings.UseLow;
+        StockDrawdownsPreset.SelectedIndex = 0;
+        StockDrawdownsChart.SetStockDrawdowns(null, null, _stockSettings);
+        StockDrawdownsExplanation.Text =
+            "ИДЕЯ\nМассовая просадка компонентов S&P 500 может предшествовать восстановлению индекса. " +
+            "Индикатор показывает долю акций, закрывшихся на заданный процент или больше ниже своего скользящего максимума закрытия.\n\n" +
+            "ТОРГОВАЯ МОДЕЛЬ\nОсновной сигнал — пересечение порога доли снизу вверх. При включённом подтверждении " +
+            "на следующей сессии должна вырасти доля акций в пределах 5% от своих максимумов. TOP даёт отдельный сигнал при пересечении снизу вверх. " +
+            "Сигнал запускает отсчёт заново и доводит позицию до трёх частей. Выходы по одной части через 16, 32 и 48 сессий; " +
+            "пересечение LOW сверху вниз закрывает все части. Расчёт сигналов на закрытии, исполнение на следующем открытии.\n\n" +
+            "RULES 1\nТекущий вклад — 0 баллов на каждой ступени. График показывает самостоятельную стратегию.";
+    }
+
+    private void SetStockDrawdownsSource(BreadthCalculationResult? result)
+    {
+        _stockDrawdownSource = result?.StockDrawdownSource;
+        _stockDefaultCounts = result?.StockDrawdowns;
+        _stockPresetResult = null;
+        _stockPresetTask = null;
+        StockDrawdownsEvents.Text = "Ожидание расчёта событий";
+        if (result is null)
+        {
+            _stockDrawdownGeneration++;
+            _stockDrawdownDays = null;
+            StockDrawdownsChart.SetStockDrawdowns(null, null, _stockSettings);
+            StockDrawdownsStatus.Text = "Ожидание расчёта";
+        }
+        else
+        {
+            if (_stockDrawdownSource is { } source && _stockDefaultCounts is { } counts && _sp500PriceSeries is { } spy)
+                _stockPresetTask = Task.Run(() => CalculateStockPresets(source, counts, spy.Points.Select(point => point.Date).ToArray()));
+            _ = RefreshStockDrawdownsAsync();
+        }
+    }
+
+    private void StockDrawdownsPresetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_restoringTradingOptions || _changingStockPreset || StockDrawdownsPreset.SelectedIndex < 0) return;
+        var settings = StockPresets[StockDrawdownsPreset.SelectedIndex].Settings;
+        _changingStockPreset = true;
+        try
+        {
+            StockDrawdownsPeak.SelectedItem = settings.PeakSessions;
+            StockDrawdownsDepth.SelectedItem = settings.DrawdownDepth;
+            StockDrawdownsEntry.SelectedItem = settings.EntryLevel;
+            StockDrawdownsConfirm.IsChecked = settings.Confirm;
+            StockDrawdownsUseTop.IsChecked = settings.UseTop;
+            StockDrawdownsTop.SelectedItem = settings.TopLevel;
+            StockDrawdownsUseLow.IsChecked = settings.UseLow;
+            StockDrawdownsLow.SelectedItem = settings.LowLevel;
+        }
+        finally { _changingStockPreset = false; }
+        _ = RefreshStockDrawdownsAsync();
+    }
+
+    private void StockDrawdownsSettingsChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_restoringTradingOptions && !_changingStockPreset) _ = RefreshStockDrawdownsAsync();
+    }
+
+    private void StockDrawdownsToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_restoringTradingOptions && !_changingStockPreset) _ = RefreshStockDrawdownsAsync();
+    }
+
+    private void StockDrawdownsEmaChanged(object sender, RoutedEventArgs e)
+    {
+        StockDrawdownsChart?.SetShowEma(StockDrawdownsShowEma?.IsChecked == true);
+    }
+
+    private async Task RefreshStockDrawdownsAsync()
+    {
+        if (StockDrawdownsChart is null || StockDrawdownsPeak.SelectedItem is not int peak ||
+            StockDrawdownsDepth.SelectedItem is not int depth || StockDrawdownsEntry.SelectedItem is not int entry ||
+            StockDrawdownsTop.SelectedItem is not int top || StockDrawdownsLow.SelectedItem is not int low)
+            return;
+
+        var settings = new Sp500StockDrawdowns.Settings(peak, depth, entry, StockDrawdownsConfirm.IsChecked == true,
+            StockDrawdownsUseTop.IsChecked == true, top, StockDrawdownsUseLow.IsChecked == true, low);
+        StockDrawdownsTop.IsEnabled = settings.UseTop;
+        StockDrawdownsLow.IsEnabled = settings.UseLow;
+        _stockSettings = settings;
+        _changingStockPreset = true;
+        StockDrawdownsPreset.SelectedIndex = Array.FindIndex(StockPresets, preset => preset.Settings == settings);
+        _changingStockPreset = false;
+        int generation = ++_stockDrawdownGeneration;
+        var source = _stockDrawdownSource;
+        var spy = _sp500PriceSeries;
+        var defaultCounts = _stockDefaultCounts;
+        if (source is null || spy is null || defaultCounts is null)
+        {
+            _stockDrawdownDays = null;
+            StockDrawdownsChart.SetStockDrawdowns(spy, null, settings);
+            StockDrawdownsStatus.Text = "Выберите S&P 500 от WealthData и выполните пересчёт.";
+            return;
+        }
+
+        StockDrawdownsStatus.Text = "Пересчёт широты S&P 500…";
+        _stockDrawdownDays = null;
+        StockDrawdownsChart.SetStockDrawdowns(spy, null, settings);
+        StockDrawdownsChart.SetMessage(Sp500StockDrawdowns.Name, "Пересчёт широты S&P 500…");
+        try
+        {
+            Sp500StockDrawdowns.Settings defaults = Sp500StockDrawdowns.Settings.Default;
+            var presets = _stockPresetTask is { } task ? await task : null;
+            if (generation != _stockDrawdownGeneration) return;
+            _stockPresetResult = presets;
+            var days = presets is not null && presets.Days.TryGetValue(settings, out var presetDays)
+                ? presetDays : await Task.Run(() =>
+            {
+                var counts = peak == defaults.PeakSessions && depth == defaults.DrawdownDepth
+                    ? defaultCounts : Sp500StockDrawdowns.Recount(source, settings);
+                return Sp500StockDrawdowns.BuildDays(spy.Points.Select(point => point.Date), counts, settings);
+            });
+            if (generation != _stockDrawdownGeneration) return;
+            _stockDrawdownDays = days;
+            StockDrawdownsChart.SetStockDrawdowns(spy, days, settings);
+            DateTime date = _cursorDate ?? spy.Points[^1].Date;
+            UpdateExpirationWarning(date);
+            if (ReferenceEquals(SelectedAnalysisTab, StockDrawdownsTab))
+                ApplyCursorValues(date);
+            else
+                UpdateStockDrawdownsPanel(date);
+        }
+        catch (Exception ex)
+        {
+            if (generation != _stockDrawdownGeneration) return;
+            StockDrawdownsChart.SetMessage(Sp500StockDrawdowns.Name, "Расчёт широты не выполнен");
+            StockDrawdownsStatus.Text = $"Расчёт широты не выполнен. {ex.Message}";
+            StockDrawdownsEvents.Text = $"Ошибка расчёта событий: {ex.Message}";
+        }
+    }
+
+    private static StockPresetResult CalculateStockPresets(Sp500StockDrawdowns.Source source,
+        IReadOnlyDictionary<DateTime, Sp500StockDrawdowns.Counts> defaultCounts, DateTime[] sessions)
+    {
+        var result = new StockPresetResult(new(), new(), new());
+        foreach (var preset in StockPresets)
+        {
+            var counts = preset.Settings == Sp500StockDrawdowns.Settings.Default
+                ? defaultCounts : Sp500StockDrawdowns.Recount(source, preset.Settings);
+            var days = Sp500StockDrawdowns.BuildDays(sessions, counts, preset.Settings);
+            result.Days.Add(preset.Settings, days);
+            for (int i = 0; i < sessions.Length; i++)
+            {
+                var day = days[sessions[i].Date];
+                if (day.Signal != "Основной сигнал" && day.Signal != "TOP") continue;
+                bool buys = day.TargetLots > day.Lots;
+                DateTime? entry = buys && i + 1 < sessions.Length ? sessions[i + 1].Date : null;
+                string kind = buys ? (day.Lots == 0 ? "Открытие позиции" : "Докупка") : "Перезапуск цикла";
+                int threshold = day.Signal == "TOP" ? preset.Settings.TopLevel : preset.Settings.EntryLevel;
+                double breadth = day.Signal == "Основной сигнал" && preset.Settings.Confirm && i > 0
+                    ? days[sessions[i - 1].Date].Breadth : day.Breadth;
+                var item = new StockEvent(preset.Name, preset.Settings.DrawdownDepth, threshold, day.Date, breadth, entry, kind);
+                AddStockEvent(result.Signals, day.Date, item);
+                if (entry.HasValue) AddStockEvent(result.Entries, entry.Value, item);
+            }
+        }
+        return result;
+    }
+
+    private static void AddStockEvent(Dictionary<DateTime, List<StockEvent>> index, DateTime date, StockEvent item)
+    {
+        if (!index.TryGetValue(date, out var events))
+            index[date] = events = new();
+        events.Add(item);
+    }
+
+    private static string StockEventSummary(StockEvent item) =>
+        $"Режим {item.Name}. Доля акций S&P 500 в просадке {item.Depth}% и более от своего максимума закрытия достигла {item.Breadth:F2}% и превысила порог {item.Threshold}%.";
+
+    private string? BuildStockDrawdownsWarning(DateTime date)
+    {
+        if (_stockPresetResult is null) return null;
+        var events = new List<StockEvent>();
+        if (_stockPresetResult.Signals.TryGetValue(date.Date, out var signals)) events.AddRange(signals);
+        if (_stockPresetResult.Entries.TryGetValue(date.Date, out var entries)) events.AddRange(entries);
+        return events.Count == 0 ? null : string.Join(Environment.NewLine + "• ", events.Select(item =>
+            $"СОБЫТИЕ S&P 500 STOCK DRAWDOWNS. {StockEventSummary(item)}"));
+    }
+
+    private void UpdateStockDrawdownsEvents(DateTime date)
+    {
+        if (_stockPresetResult is null) return;
+        var events = new List<string>();
+        if (_stockPresetResult.Signals.TryGetValue(date.Date, out var signals))
+            events.AddRange(signals.Select(item => $"{StockEventSummary(item)}\nДата сигнала: {item.SignalDate:yyyy-MM-dd}. {item.Kind}: {(item.EntryDate.HasValue ? item.EntryDate.Value.ToString("yyyy-MM-dd") : item.Kind == "Перезапуск цикла" ? "на закрытии" : "следующее открытие")}."));
+        if (_stockPresetResult.Entries.TryGetValue(date.Date, out var entries))
+            events.AddRange(entries.Select(item => $"{StockEventSummary(item)}\nДата сигнала: {item.SignalDate:yyyy-MM-dd}. {item.Kind}: {date:yyyy-MM-dd}."));
+        StockDrawdownsEvents.Text = events.Count == 0 ? $"{date:yyyy-MM-dd}\nСобытий четырёх режимов нет." : string.Join("\n\n", events);
+    }
+
+    private void UpdateStockDrawdownsPanel(DateTime date)
+    {
+        UpdateStockDrawdownsEvents(date);
+        if (_stockDrawdownDays is null) return;
+        if (!_stockDrawdownDays.TryGetValue(date.Date, out var day) || !double.IsFinite(day.Breadth))
+        {
+            StockDrawdownsStatus.Text = $"{date:yyyy-MM-dd}\nДоля акций неизвестна. Нет данных WealthData на эту дату.";
+            return;
+        }
+
+        string position = day.Lots == 0 ? "Нет позиции" : $"{day.Lots} из 3 · день {day.Age}";
+        StockDrawdownsStatus.Text =
+            $"{date:yyyy-MM-dd}\nДоля акций в просадке: {day.Breadth:F2}%\n" +
+            $"Осн. порог: {_stockSettings.EntryLevel}% · TOP: {FormatDrawdownThreshold(_stockSettings.UseTop, _stockSettings.TopLevel)}" +
+            $" · LOW: {FormatDrawdownThreshold(_stockSettings.UseLow, _stockSettings.LowLevel)}\n" +
+            $"Позиция: {position}\n" +
+            $"Исполнение сегодня: {(day.PositionEvent.Length == 0 ? "нет" : day.PositionEvent)}\n" +
+            $"Сигнал на закрытии: {(day.Signal.Length == 0 ? "нет" : day.Signal)}\n" +
+            $"Цель на следующее открытие: {day.TargetLots} из 3\n" +
+            "Вклад в Rules 1 и Rules 2: 0 баллов\nИсточник: WealthData, S&P 500.";
+    }
+
+    private string FormatStockDrawdownsCursor(DateTime date)
+    {
+        string ohlc = FormatNasdaqRepairOhlc("SPY", _sp500PriceSeries, date);
+        string factor = _stockDrawdownDays is not null && _stockDrawdownDays.TryGetValue(date.Date, out var day) &&
+                        double.IsFinite(day.Breadth)
+            ? $"Доля в просадке {day.Breadth:F2}% · позиция {day.Lots}/3"
+            : "Доля в просадке неизвестна";
+        return $"{date:yyyy-MM-dd}   {ohlc}   ·   {factor}";
+    }
+
+    private static string FormatDrawdownThreshold(bool enabled, int value) => enabled ? $"{value}%" : "выкл.";
+
+    private void CopyStockDrawdownsReport(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText(StockDrawdownsStatus.Text + Environment.NewLine + Environment.NewLine +
+                              StockDrawdownsEvents.Text + Environment.NewLine + Environment.NewLine +
+                              StockDrawdownsExplanation.Text);
+        }
+        catch (ExternalException)
+        {
+            SetStatus("Не удалось скопировать отчёт S&P 500 Stock Drawdowns.");
+        }
+    }
+
+    private void StockDrawdownsSplitterCompleted(object sender, DragCompletedEventArgs e)
+    {
+        _layoutState.StockDrawdownsAnalysisRatio = Ratio(
+            StockDrawdownsAnalysisColumn.ActualWidth, StockDrawdownsChartColumn.ActualWidth,
+            _layoutState.StockDrawdownsAnalysisRatio);
+        SavePersistentLayout();
+    }
+}

@@ -79,8 +79,8 @@
             <Setter Property="ContentTemplate" Value="{StaticResource SentimentIndicatorToggleTemplate}"/>
             <Setter Property="Margin" Value="0,0,4,0"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="ToolTipService.InitialShowDelay" Value="250"/>
-            <Setter Property="ToolTipService.ShowDuration" Value="30000"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="400"/>
+            <Setter Property="ToolTipService.ShowDuration" Value="2147483647"/>
         </Style>
     </wpf:ChildWindow.Resources>
     <DockPanel Background="{DynamicResource ContainerBackground}">
@@ -202,7 +202,7 @@
                 </TabControl.Template>
                 <TabItem x:Name="OverviewTab">
                     <TabItem.Header>
-                        <TextBlock Text="All breadths" Width="112" TextAlignment="Center"/>
+                        <TextBlock Text="S&amp;P Breadths" Width="112" TextAlignment="Center"/>
                     </TabItem.Header>
                     <Grid Background="White">
                         <Grid.RowDefinitions>
@@ -313,11 +313,23 @@
                         <Border Grid.Row="0" Background="White" BorderBrush="#D7CFBB"
                                 BorderThickness="0,0,0,1" Padding="8,4,8,4">
                             <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <CheckBox x:Name="SentimentCnnFearGreed" Content="CNN Fear Greed" IsChecked="True"
+                                <CheckBox x:Name="SentimentZz1" Content="ZZ1" IsChecked="False"
+                                          Foreground="#166B3E" Style="{StaticResource SentimentIndicatorToggleStyle}"
+                                          ToolTip="ZZ1 — целевой меандр TorchSharp for GPU: SuperSmoother типичной цены (H+L+C)/3, период 8, сдвиг 3; рост = 1, снижение = 0."
+                                          Checked="SentimentOptionsChanged" Unchecked="SentimentOptionsChanged"/>
+                                <CheckBox x:Name="SentimentZz2" Content="ZZ2" IsChecked="False"
+                                          Foreground="#C95819" Style="{StaticResource SentimentIndicatorToggleStyle}"
+                                          ToolTip="ZZ2 — целевой меандр TorchSharp for GPU: подтверждённые Peak/Trough типичной цены (H+L+C)/3, разворот 2,5%; восходящий участок = 1, нисходящий = 0."
+                                          Checked="SentimentOptionsChanged" Unchecked="SentimentOptionsChanged"/>
+                                <CheckBox x:Name="SentimentZz3" Content="ZZ3" IsChecked="False"
+                                          Foreground="#5A44A6" Style="{StaticResource SentimentIndicatorToggleStyle}"
+                                          ToolTip="ZZ3 — целевой ATRP-меандр TorchSharp for GPU: ATRP(14), будущий горизонт 7 сессий, порог ±0,6 ATRP; состояние принимает только 0 или 1. Последние 7 баров неизвестны."
+                                          Checked="SentimentOptionsChanged" Unchecked="SentimentOptionsChanged"/>
+                                <CheckBox x:Name="SentimentCnnFearGreed" Content="Fear Greed" IsChecked="True"
                                           Foreground="#235C9E" Style="{StaticResource SentimentIndicatorToggleStyle}"
                                           ToolTip="CNN Fear Greed — normalized to −1…+1"
                                           Checked="SentimentOptionsChanged" Unchecked="SentimentOptionsChanged"/>
-                                <CheckBox x:Name="SentimentRiskMeasure" Content="Risk Measure" IsChecked="False"
+                                <CheckBox x:Name="SentimentRiskMeasure" Content="Risk" IsChecked="False"
                                           Foreground="#C43636" Style="{StaticResource SentimentIndicatorToggleStyle}"
                                           ToolTip="Risk Measure — normalized to −1…+1"
                                           Checked="SentimentOptionsChanged" Unchecked="SentimentOptionsChanged"/>
@@ -352,15 +364,15 @@
                                           Foreground="#7A582C" Style="{StaticResource SentimentIndicatorToggleStyle}"
                                           ToolTip="Jocker — ZZ1: EMA 3, High/Low 65, directional mode"
                                           Checked="SentimentOptionsChanged" Unchecked="SentimentOptionsChanged"/>
-                                <CheckBox x:Name="SentimentMarketBreadth" Content="Market Breadth" IsChecked="False"
+                                <CheckBox x:Name="SentimentMarketBreadth" Content="Breadth" IsChecked="False"
                                           Foreground="#2B7B92" Style="{StaticResource SentimentIndicatorToggleStyle}"
                                           ToolTip="Market Breadth"
                                           Checked="SentimentOptionsChanged" Unchecked="SentimentOptionsChanged"/>
-                                <CheckBox x:Name="SentimentDumbMoney" Content="Dumb Money" IsChecked="False"
+                                <CheckBox x:Name="SentimentDumbMoney" Content="Dumb" IsChecked="False"
                                           Foreground="#C2661C" Style="{StaticResource SentimentIndicatorToggleStyle}"
                                           ToolTip="Dumb Money — normalized from 0…1 to −1…+1"
                                           Checked="SentimentOptionsChanged" Unchecked="SentimentOptionsChanged"/>
-                                <CheckBox x:Name="SentimentSmartMoney" Content="Smart Money" IsChecked="False"
+                                <CheckBox x:Name="SentimentSmartMoney" Content="Smart" IsChecked="False"
                                           Foreground="#1B7E41" Style="{StaticResource SentimentIndicatorToggleStyle}"
                                           ToolTip="Smart Money — normalized from 0…1 to −1…+1"
                                           Checked="SentimentOptionsChanged" Unchecked="SentimentOptionsChanged"/>
@@ -397,29 +409,7 @@
                             <ColumnDefinition x:Name="FuzzyChartColumn" Width="3*" MinWidth="320"/>
                         </Grid.ColumnDefinitions>
                         <WrapPanel Grid.Row="0" Grid.ColumnSpan="3" Background="White" HorizontalAlignment="Stretch" Margin="6,4,6,0">
-                                <TextBlock Text="Phase:" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                                <Border Width="14" Height="14" Background="#188040" Margin="8,0,3,0"/>
-                                <TextBlock Text="Strong buy" VerticalAlignment="Center"/>
-                                <Border Width="14" Height="14" Background="#7EBE76" Margin="14,0,3,0"/>
-                                <TextBlock Text="Buy" VerticalAlignment="Center"/>
-                                <Border Width="14" Height="14" Background="White" BorderBrush="#CFC4AB" BorderThickness="1" Margin="14,0,3,0"/>
-                                <TextBlock Text="Neutral" VerticalAlignment="Center"/>
-                                <Border Width="14" Height="14" Background="#E68430" Margin="14,0,3,0"/>
-                                <TextBlock Text="Sell" VerticalAlignment="Center"/>
-                                <Border Width="14" Height="14" Background="#C43737" Margin="14,0,3,0"/>
-                                <TextBlock Text="Strong sell" VerticalAlignment="Center"/>
-                                <TextBlock Text="   VIX curve:" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                                <Border Width="14" Height="14" Background="#188040" Margin="8,0,3,0"/>
-                                <TextBlock Text="STR. contango" VerticalAlignment="Center"/>
-                                <Border Width="14" Height="14" Background="#7EBE76" Margin="8,0,3,0"/>
-                                <TextBlock Text="Contango" VerticalAlignment="Center"/>
-                                <Border Width="14" Height="14" Background="#E89737" Margin="8,0,3,0"/>
-                                <TextBlock Text="Mixed" VerticalAlignment="Center"/>
-                                <Border Width="14" Height="14" Background="#E78B78" Margin="8,0,3,0"/>
-                                <TextBlock Text="Backward" VerticalAlignment="Center"/>
-                                <Border Width="14" Height="14" Background="#C43737" Margin="8,0,3,0"/>
-                                <TextBlock Text="STR. backward" VerticalAlignment="Center"/>
-                                <TextBlock Text="   SVXY:" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                <TextBlock Text="SVXY:" VerticalAlignment="Center" FontWeight="SemiBold"/>
                                 <Border Width="14" Height="14" Background="#268BC4" Margin="8,0,3,0"/>
                                 <TextBlock Text="Strong buy" VerticalAlignment="Center"/>
                                 <Border Width="14" Height="14" Background="#89CBE8" Margin="8,0,3,0"/>
@@ -429,6 +419,9 @@
                                 <CheckBox x:Name="FuzzyShowHold" Content="Оценки" IsChecked="True"
                                           Margin="18,0,0,0" VerticalAlignment="Center"
                                           Checked="HoldVisibilityChanged" Unchecked="HoldVisibilityChanged"/>
+                                <CheckBox x:Name="FuzzyShowEma" Content="EMA 20/50/100/200" IsChecked="True"
+                                          Margin="12,0,0,0" VerticalAlignment="Center"
+                                          Checked="FuzzyEmaVisibilityChanged" Unchecked="FuzzyEmaVisibilityChanged"/>
                         </WrapPanel>
                         <Border x:Name="FuzzyAnalysisPanel" Grid.Row="1" Grid.Column="0" Margin="5,4,2,4" Padding="12,10"
                                 Background="#F6F9FC" BorderBrush="#C7D3DF" BorderThickness="1"
@@ -686,7 +679,29 @@
                                     </Grid>
                                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                                   HorizontalScrollBarVisibility="Disabled">
-                                        <StackPanel x:Name="TradingAnalysisCards"/>
+                                        <StackPanel>
+                                            <Border x:Name="TradingMissedStopCard" Visibility="Collapsed"
+                                                    Background="White" BorderBrush="#A8D5A2" BorderThickness="1"
+                                                    CornerRadius="4" Padding="9,7" Margin="0,0,0,9">
+                                                <TextBlock FontSize="10" FontWeight="Normal" Foreground="#303A44" TextWrapping="Wrap">
+                                                    <Run Text="• "/><Run FontWeight="Bold" Text="Если стоп-лосс не исполнился"/>
+                                                    <Run Text=" и позиция осталась открытой, её нужно закрыть на следующей торговой сессии."/>
+                                                    <LineBreak/>
+                                                    <Run Text="• "/><Run FontWeight="SemiBold" Text="Открытие на уровне Stop или выше."/>
+                                                    <Run Text=" Закрыть на открытии."/>
+                                                    <LineBreak/>
+                                                    <Run Text="• "/><Run FontWeight="SemiBold" Text="Открытие ниже Stop, предыдущая свеча не была большой красной."/>
+                                                    <Run Text=" Закрыть на открытии."/>
+                                                    <LineBreak/>
+                                                    <Run Text="• "/><Run FontWeight="SemiBold" Text="Открытие ниже Stop после большой красной свечи, закрывшейся ниже Stop."/>
+                                                    <Run Text=" Поставить лимит по цене закрытия этой красной свечи. Если заявка не исполнится, закрыть остаток по цене закрытия следующей сессии."/>
+                                                    <LineBreak/>
+                                                    <Run Text="• "/><Run FontWeight="SemiBold" Text="Статистические данные."/>
+                                                    <Run Text=" Откат от закрытия большой красной свечи достигал 38% тела в 11/23 (48%), 50% — 10/23 (43%), 61% — 9/23 (39%), 77% — 8/23 (35%), 100% — 5/23 (22%)."/>
+                                                </TextBlock>
+                                            </Border>
+                                            <StackPanel x:Name="TradingAnalysisCards"/>
+                                        </StackPanel>
                                     </ScrollViewer>
                                 </DockPanel>
                             </Border>
@@ -720,7 +735,7 @@
                 </TabItem>
                 <TabItem x:Name="NasdaqRepairTab">
                     <TabItem.Header>
-                        <TextBlock Text="Nasdaq Repair/VXN" Width="112" TextAlignment="Center"/>
+                        <TextBlock Text="Nasdaq Repair" Width="112" TextAlignment="Center"/>
                     </TabItem.Header>
                     <Grid Background="White">
                         <Grid.RowDefinitions>
@@ -738,7 +753,7 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <ComboBox x:Name="NasdaqRepairMode" Grid.Column="0" Width="142" Height="24"
+                            <ComboBox x:Name="NasdaqRepairMode" Grid.Column="0" Width="142" Height="24" Visibility="Collapsed"
                                       Margin="0,0,12,0" VerticalAlignment="Center" SelectedIndex="0"
                                       SelectionChanged="NasdaqRepairModeChanged">
                                 <ComboBoxItem Content="Nasdaq Repair"/>
@@ -828,6 +843,85 @@
                                       Background="#D7CFBB"
                                       DragCompleted="LayoutSplitterDragCompleted"/>
                         <local:NasdaqRepairChart x:Name="NasdaqRepairChart" Grid.Row="1" Grid.Column="2"/>
+                    </Grid>
+                </TabItem>
+                <TabItem x:Name="AllBreezeTab">
+                    <TabItem.Header><TextBlock Text="All Breeze" Width="112" TextAlignment="Center"/></TabItem.Header>
+                    <TabControl x:Name="AllBreezeTabs">
+                        <TabControl.Template>
+                            <ControlTemplate TargetType="TabControl">
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Top" Background="White" Padding="0,5,0,0" BorderThickness="0">
+                                        <WrapPanel IsItemsHost="True"/>
+                                    </Border>
+                                    <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+                                </DockPanel>
+                            </ControlTemplate>
+                        </TabControl.Template>
+                    </TabControl>
+                </TabItem>
+                <TabItem x:Name="StockDrawdownsTab" Header="S&amp;P 500 Stock Drawdowns">
+                    <Grid Background="White">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="StockDrawdownsAnalysisColumn" Width="1*" MinWidth="285"/>
+                            <ColumnDefinition Width="5"/>
+                            <ColumnDefinition x:Name="StockDrawdownsChartColumn" Width="3*" MinWidth="320"/>
+                        </Grid.ColumnDefinitions>
+                        <WrapPanel Grid.ColumnSpan="3" Margin="8,4,8,2" VerticalAlignment="Center">
+                            <ComboBox x:Name="StockDrawdownsPreset" Width="198" Margin="0,0,12,0" SelectionChanged="StockDrawdownsPresetChanged"/>
+                            <TextBlock Text="Окно" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="StockDrawdownsPeak" Width="54" Margin="5,0,14,0" SelectionChanged="StockDrawdownsSettingsChanged"
+                                      ToolTip="Максимум закрытия за указанное число торговых сессий"/>
+                            <TextBlock Text="Просадка, %" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="StockDrawdownsDepth" Width="48" Margin="5,0,14,0" SelectionChanged="StockDrawdownsSettingsChanged"/>
+                            <TextBlock Text="Порог доли, %" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="StockDrawdownsEntry" Width="51" Margin="5,0,14,0" SelectionChanged="StockDrawdownsSettingsChanged"/>
+                            <CheckBox x:Name="StockDrawdownsConfirm" Content="Подтверждение (1 сессия)" VerticalAlignment="Center" Margin="0,0,14,0"
+                                      Checked="StockDrawdownsToggleChanged" Unchecked="StockDrawdownsToggleChanged"/>
+                            <CheckBox x:Name="StockDrawdownsUseTop" Content="TOP" VerticalAlignment="Center"
+                                      Checked="StockDrawdownsToggleChanged" Unchecked="StockDrawdownsToggleChanged"/>
+                            <ComboBox x:Name="StockDrawdownsTop" Width="48" Margin="4,0,14,0" SelectionChanged="StockDrawdownsSettingsChanged"/>
+                            <CheckBox x:Name="StockDrawdownsUseLow" Content="LOW" VerticalAlignment="Center"
+                                      Checked="StockDrawdownsToggleChanged" Unchecked="StockDrawdownsToggleChanged"/>
+                            <ComboBox x:Name="StockDrawdownsLow" Width="48" Margin="4,0,14,0" SelectionChanged="StockDrawdownsSettingsChanged"/>
+                            <CheckBox x:Name="StockDrawdownsShowEma" Content="EMA 20/50/100/200" VerticalAlignment="Center"
+                                      Checked="StockDrawdownsEmaChanged" Unchecked="StockDrawdownsEmaChanged"/>
+                        </WrapPanel>
+                        <Border Grid.Row="1" Margin="5,4,2,4" Padding="12,10" Background="#F6F9FC"
+                                BorderBrush="#C7D3DF" BorderThickness="1" CornerRadius="4">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,7">
+                                    <Button Width="25" Height="24" Margin="0,0,7,0" Padding="0" Background="Transparent"
+                                            BorderBrush="#AAB8C5" ToolTip="Скопировать отчёт S&amp;P 500 Stock Drawdowns"
+                                            Click="CopyStockDrawdownsReport">
+                                        <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="13"/>
+                                    </Button>
+                                    <TextBlock Text="Состояние S&amp;P 500 Stock Drawdowns" FontSize="15" FontWeight="SemiBold"
+                                               Foreground="#25303D" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel>
+                                        <Border Margin="0,0,0,9" Padding="9,7" Background="White" BorderBrush="#B9C8D5"
+                                                BorderThickness="1" CornerRadius="4">
+                                            <TextBlock x:Name="StockDrawdownsStatus" Text="Ожидание расчёта" TextWrapping="Wrap" FontSize="12" LineHeight="17"/>
+                                        </Border>
+                                        <Border Margin="0,0,0,9" Padding="9,7" Background="White" BorderBrush="#B9C8D5" BorderThickness="1" CornerRadius="4">
+                                            <TextBlock x:Name="StockDrawdownsEvents" Text="Ожидание расчёта событий" TextWrapping="Wrap" FontSize="12" LineHeight="17"/>
+                                        </Border>
+                                        <TextBlock x:Name="StockDrawdownsExplanation" TextWrapping="Wrap" FontSize="12.5"
+                                                   LineHeight="18" Foreground="#303840"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <GridSplitter Grid.Row="1" Grid.Column="1" Width="5" HorizontalAlignment="Stretch"
+                                      ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="#D7CFBB"
+                                      DragCompleted="StockDrawdownsSplitterCompleted"/>
+                        <local:NasdaqRepairChart x:Name="StockDrawdownsChart" Grid.Row="1" Grid.Column="2"/>
                     </Grid>
                 </TabItem>
                 <TabItem x:Name="ContangoTab">

@@ -8,6 +8,9 @@ namespace BreezeVL;
 
 internal enum SentimentIndicator
 {
+    Zz1,
+    Zz2,
+    Zz3,
     CnnFearGreed,
     RiskMeasure,
     PanicEuphoria,
@@ -32,6 +35,9 @@ internal enum SentimentIndicator
 
 internal sealed record SentimentPoint(
     DateTime Date,
+    double Zz1,
+    double Zz2,
+    double Zz3,
     double CnnFearGreed,
     double RiskMeasure,
     double PanicEuphoria,
@@ -55,6 +61,9 @@ internal sealed record SentimentPoint(
 {
     public double Value(SentimentIndicator indicator) => indicator switch
     {
+        SentimentIndicator.Zz1 => Zz1,
+        SentimentIndicator.Zz2 => Zz2,
+        SentimentIndicator.Zz3 => Zz3,
         SentimentIndicator.CnnFearGreed => CnnFearGreed,
         SentimentIndicator.RiskMeasure => RiskMeasure,
         SentimentIndicator.PanicEuphoria => PanicEuphoria,
@@ -87,6 +96,9 @@ internal static class SentimentIndicatorCatalog
 
     public static string DisplayName(SentimentIndicator indicator) => indicator switch
     {
+        SentimentIndicator.Zz1 => "ZZ1",
+        SentimentIndicator.Zz2 => "ZZ2",
+        SentimentIndicator.Zz3 => "ZZ3",
         SentimentIndicator.CnnFearGreed => "CNN Fear Greed",
         SentimentIndicator.RiskMeasure => "Risk Measure",
         SentimentIndicator.PanicEuphoria => "Panic Euphoria",
@@ -112,6 +124,9 @@ internal static class SentimentIndicatorCatalog
 
     public static string FileStem(SentimentIndicator indicator) => indicator switch
     {
+        SentimentIndicator.Zz1 => "zz1_target",
+        SentimentIndicator.Zz2 => "zz2_target",
+        SentimentIndicator.Zz3 => "zz3_target",
         SentimentIndicator.CnnFearGreed => "cnn_fear_greed",
         SentimentIndicator.RiskMeasure => "risk_measure",
         SentimentIndicator.PanicEuphoria => "panic_euphoria",
@@ -148,6 +163,12 @@ internal static class SentimentCalculator
     public const int JockerHighLowPeriod = 65;
     public const int MarketBreadthEmaPeriod = 1;
     public const int MarketBreadthVwmaPeriod = 64;
+    public const int Zz1SmoothingPeriod = 8;
+    public const int Zz1Shift = 3;
+    public const double Zz2ReversalPercentage = 2.5;
+    public const int Zz3AtrpPeriod = 14;
+    public const int Zz3ForwardSessions = 7;
+    public const double Zz3AtrpThreshold = 0.6;
 
     public const string CnnFearGreedSymbol = "MODEL_CNN_FEAR_GREED";
     public const string RiskMeasureSymbol = "RISK_MEASURE";
@@ -199,6 +220,9 @@ internal static class SentimentCalculator
         double[] smartValues = CarryForward(smartMoney.Close, masterDates);
         double[] jockerValues = CalculateJocker(nasdaqNewHighs.Close, nasdaqNewLows.Close, masterDates);
         double[] marketBreadthValues = CalculateMarketBreadth(marketBreadthHistories, masterDates);
+        double[] zz1Values = CalculateZz1(spy);
+        double[] zz2Values = CalculateZz2(spy);
+        double[] zz3Values = CalculateZz3(spy);
 
         var points = new List<SentimentPoint>(spy.Count);
         for (int index = 0; index < spy.Count; index++)
@@ -209,6 +233,9 @@ internal static class SentimentCalculator
 
             points.Add(new SentimentPoint(
                 date,
+                zz1Values[index],
+                zz2Values[index],
+                zz3Values[index],
                 NormalizeFifty(cnnValues[index]),
                 NormalizeFifty(riskValues[index]),
                 double.IsFinite(panicValues[index]) ? panicValues[index] - 0.5 : double.NaN,
@@ -232,6 +259,74 @@ internal static class SentimentCalculator
         }
 
         return new SentimentSeries(points);
+    }
+
+    // Эти три ряда повторяют целевые меандры, которыми размечены активные
+    // trading_package_Jordan_ZZ1/ZZ2/ZZ3. Это цели обучения 0/1, а не прогнозы ансамблей.
+    private static double[] CalculateZz1(BarHistory bars)
+    {
+        TimeSeries averagePrice = (bars.Close + bars.High + bars.Low) / 3;
+        TimeSeries shifted = new SuperSmoother(averagePrice, Zz1SmoothingPeriod) << Zz1Shift;
+        var result = Enumerable.Repeat(double.NaN, bars.Count).ToArray();
+        for (int index = 1; index < shifted.Count; index++)
+        {
+            if (shifted[index] > shifted[index - 1]) result[index] = 1.0;
+            else if (shifted[index] < shifted[index - 1]) result[index] = 0.0;
+        }
+        return result;
+    }
+
+    private static double[] CalculateZz2(BarHistory bars)
+    {
+        var result = Enumerable.Repeat(double.NaN, bars.Count).ToArray();
+        TimeSeries averages = (bars.High + bars.Low + bars.Close) / 3;
+        var calculator = new PeakTroughCalculator(
+            averages, Zz2ReversalPercentage, PeakTroughReversalType.Percent);
+
+        for (int point = 1; point < calculator.PeakTroughs.Count; point++)
+        {
+            PeakTrough previous = calculator.PeakTroughs[point - 1];
+            PeakTrough current = calculator.PeakTroughs[point];
+            double state = current.Value > previous.Value ? 1.0 : 0.0;
+            for (int index = previous.PeakTroughIndex; index <= current.PeakTroughIndex; index++)
+                result[index] = state;
+        }
+
+        if (calculator.PeakTroughs.Count > 0)
+        {
+            PeakTrough last = calculator.PeakTroughs[^1];
+            double state = last.Type == PeakTroughType.Peak ? 0.0 : 1.0;
+            for (int index = last.PeakTroughIndex; index < bars.Count; index++)
+                result[index] = state;
+        }
+        return result;
+    }
+
+    private static double[] CalculateZz3(BarHistory bars)
+    {
+        var result = Enumerable.Repeat(double.NaN, bars.Count).ToArray();
+        TimeSeries averagePrice = (bars.Close + bars.High + bars.Low) / 3;
+        TimeSeries atrPercent = new ATRP(bars, Zz3AtrpPeriod);
+        int firstValid = Math.Max(1, atrPercent.FirstValidIndex);
+        int lastValid = averagePrice.Count - Zz3ForwardSessions - 1;
+        bool isLong = false;
+
+        for (int index = firstValid; index <= lastValid; index++)
+        {
+            double atr = atrPercent[index];
+            double current = averagePrice[index];
+            double future = averagePrice[index + Zz3ForwardSessions];
+            if (double.IsFinite(atr) && atr > 0.0 && double.IsFinite(current) && current != 0.0 &&
+                double.IsFinite(future))
+            {
+                double futureReturnPercent = 100.0 * (future - current) / current;
+                double normalizedImpulse = futureReturnPercent / atr;
+                if (normalizedImpulse >= Zz3AtrpThreshold) isLong = true;
+                else if (normalizedImpulse <= -Zz3AtrpThreshold) isLong = false;
+            }
+            result[index] = isLong ? 1.0 : 0.0;
+        }
+        return result;
     }
 
     private static double NormalizeFifty(double value) =>

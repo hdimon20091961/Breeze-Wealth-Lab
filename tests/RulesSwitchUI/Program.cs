@@ -29,7 +29,13 @@ internal static class Program
         };
         string layoutPath=Path.Combine(Path.GetTempPath(),"breeze-layout-"+Guid.NewGuid().ToString("N")+".json");
         BreezeLayoutStore.FilePathOverride=layoutPath;
-        try { Run(Path.GetFullPath(args.ElementAtOrDefault(0)??".")); }
+        try
+        {
+            if (args.Contains("--stock-drawdowns"))
+                CheckStockDrawdowns();
+            else
+                Run(Path.GetFullPath(args.ElementAtOrDefault(0)??"."));
+        }
         finally
         {
             BreezeLayoutStore.FilePathOverride=null;
@@ -41,6 +47,105 @@ internal static class Program
     static T Field<T>(object o,string name)=>(T)o.GetType().GetField(name,Private|BindingFlags.Public)!.GetValue(o)!;
     static object? Call(object o,string name,params object?[] args)=>o.GetType().GetMethod(name,Private)!.Invoke(o,args);
     static void Check(bool condition,string message){if(!condition)throw new Exception(message);}
+
+    static void CheckStockDrawdowns()
+    {
+        var app = new Application();
+        app.Resources["BlueBackground"] = Brushes.White;
+        app.Resources["ContainerBackground"] = Brushes.White;
+        var surface = new BreezeWindow();
+        var tabs = Field<TabControl>(surface, "BreadthTabs");
+        var inner = Field<TabControl>(surface, "AllBreezeTabs");
+        string Header(object item) => ((TabItem)item).Header is TextBlock text
+            ? text.Text : ((TabItem)item).Header.ToString()!;
+        Check(tabs.Items.Cast<TabItem>().Select(Header).SequenceEqual(
+            new[] { "Fuzzy map", "Trading Ensemble", "Contango", "All Breeze", "Sentiment", "Market Setup" }),
+            "The main tabs must have the approved order.");
+        Check(inner.Items.Cast<TabItem>().Select(Header).SequenceEqual(
+            new[] { "S&P Breadths", "Titanic", "Zweig", "Nasdaq Repair", "VXN Reversal", "S&P 500 Stock Drawdowns" }),
+            "All Breeze tabs must have the approved order.");
+        var repair = Field<TabItem>(surface, "NasdaqRepairTab");
+        var vxn = Field<TabItem>(surface, "_vxnReversalTab");
+        var mode = Field<ComboBox>(surface, "NasdaqRepairMode");
+        tabs.SelectedItem = Field<TabItem>(surface, "AllBreezeTab");
+        inner.SelectedItem = vxn;
+        Check(vxn.Content is UIElement && repair.Content is null && mode.SelectedIndex == 1, "VXN page did not activate.");
+        inner.SelectedItem = repair;
+        Check(repair.Content is UIElement && vxn.Content is null && mode.SelectedIndex == 0, "Nasdaq Repair page did not restore.");
+
+        var settings = Sp500StockDrawdowns.Settings.Default;
+        var presets = Field<ComboBox>(surface, "StockDrawdownsPreset");
+        Check(presets.Items.Count == 4, "Expected four drawdowns presets.");
+        presets.SelectedIndex = 3;
+        Check((int)Field<ComboBox>(surface, "StockDrawdownsPeak").SelectedItem == 48 &&
+              (int)Field<ComboBox>(surface, "StockDrawdownsDepth").SelectedItem == 20 &&
+              (int)Field<ComboBox>(surface, "StockDrawdownsEntry").SelectedItem == 40 &&
+              Field<CheckBox>(surface, "StockDrawdownsConfirm").IsChecked == false &&
+              Field<CheckBox>(surface, "StockDrawdownsUseTop").IsChecked == false &&
+              Field<CheckBox>(surface, "StockDrawdownsUseLow").IsChecked == false,
+            "Sentiment Trader 20%/40% preset did not apply.");
+        presets.SelectedIndex = 0;
+        Check((int)Field<ComboBox>(surface, "StockDrawdownsEntry").SelectedItem == 60 &&
+              Field<CheckBox>(surface, "StockDrawdownsConfirm").IsChecked == true,
+            "Wealth-Lab Optimization preset did not restore.");
+        var fixture = new WealthLab.Core.BarHistory("FIXTURE", WealthLab.Core.HistoryScale.Daily);
+        var fixtureDates = Enumerable.Range(0, 51).Select(i => new DateTime(2026, 1, 1).AddDays(i)).ToArray();
+        for (int i = 0; i < fixtureDates.Length; i++)
+        {
+            double close = i < 48 ? 100 : 94;
+            fixture.Add(fixtureDates[i], close, close, close, close, 1);
+        }
+        var fixtureSource = new Sp500StockDrawdowns.Source(new[] { fixture },
+            new Dictionary<string, WealthLab.Core.DateRange[]>(), fixtureDates[0], fixtureDates[^1]);
+        var eventResult = typeof(BreezeWindow).GetMethod("CalculateStockPresets", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, new object[] { fixtureSource, new Dictionary<DateTime, Sp500StockDrawdowns.Counts>(), fixtureDates });
+        Set(surface, "_stockPresetResult", eventResult);
+        foreach (DateTime date in fixtureDates[48..50])
+        {
+            string message = (string)Call(surface, "BuildStockDrawdownsWarning", date)!;
+            Check(message.Contains("Sentiment Trader 5%/85%") && message.Contains("85%") &&
+                  !message.Contains("Исследовательский вес"), "Drawdowns warning must show the signal and execution dates with the threshold.");
+        }
+        Check(Call(surface, "BuildStockDrawdownsWarning", fixtureDates[50]) is null,
+            "Drawdowns warning must end after the entry date.");
+        Check(settings == new Sp500StockDrawdowns.Settings(48, 6, 60, true, true, 99, true, 17) &&
+              Sp500StockDrawdowns.DefaultPoints(3) == 0 && Sp500StockDrawdowns.DefaultPoints(2) == 0 &&
+              Sp500StockDrawdowns.DefaultPoints(1) == 0, "Drawdowns defaults or neutral Rules 1 contribution changed.");
+        DateTime[] sessions = Enumerable.Range(0, 60).Select(offset => new DateTime(2026, 1, 1).AddDays(offset)).ToArray();
+        var counts = sessions.ToDictionary(date => date, _ => new Sp500StockDrawdowns.Counts(500, 60, 400));
+        counts[sessions[0]] = new(500, 61, 300);
+        counts[sessions[1]] = new(500, 58, 301);
+        var days = Sp500StockDrawdowns.BuildDays(sessions, counts, settings);
+        Check(days[sessions[1]].TargetLots == 0 && days[sessions[2]].TargetLots == 3 &&
+              days[sessions[2]].Lots == 0 && days[sessions[3]].Lots == 3 &&
+              days[sessions[19]].Lots == 2 && days[sessions[35]].Lots == 1 &&
+              days[sessions[51]].Lots == 0, "Confirmation or stepped next-open position timing is wrong.");
+        counts[sessions[20]] = new(500, 20, 496);
+        counts[sessions[25]] = new(500, 100, 84);
+        days = Sp500StockDrawdowns.BuildDays(sessions, counts, settings);
+        Check(days[sessions[21]].Lots == 3 && days[sessions[21]].PositionEvent.StartsWith("Докупка") &&
+              days[sessions[25]].TargetLots == 0 && days[sessions[26]].PositionEvent == "Выход LOW",
+            "TOP must refill the position and LOW must close it on the next bar.");
+
+        var price = new PriceSeries("SPY", sessions.Select((date, index) =>
+            new PricePoint(date, 100 + index, 102 + index, 99 + index, 101 + index, 0)).ToArray());
+        var chart = Field<NasdaqRepairChart>(surface, "StockDrawdownsChart");
+        chart.Measure(new Size(960, 520));
+        chart.Arrange(new Rect(0, 0, 960, 520));
+        chart.SetStockDrawdowns(price, days, settings);
+        chart.SetViewport(sessions[17], sessions[39]);
+        chart.SetCursorDate(sessions[21]);
+        chart.Refresh();
+        var visibleDates = Field<IReadOnlyList<DateTime>>(chart, "_renderedDates");
+        Check(visibleDates.SequenceEqual(sessions[17..40]) &&
+              Field<System.Windows.Shapes.Line>(chart, "_cursorLine") is not null,
+            "Drawdowns chart did not respect the shared viewport and cursor.");
+        var plotLabels = Field<Canvas>(chart, "_canvas").Children.OfType<TextBlock>().Select(x => x.Text).ToArray();
+        Check(plotLabels.Any(label => label.Contains("TOP 99%")) && plotLabels.Contains("SPY"),
+            "Drawdowns chart did not render SPY and the configured thresholds.");
+        Console.WriteLine("All Breeze navigation, Drawdowns defaults, next-open stages, TOP/LOW and chart synchronization passed.");
+    }
+
     static void Run(string root)
     {
         CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
@@ -330,6 +435,38 @@ internal static class Program
         Check(!fuzzyCanvas.Children.OfType<TextBlock>().Any(t=>
                   t.Text is "EMA20" or "EMA50" or "EMA100" or "EMA200"),
             "EMA legend remains on Fuzzy map");
+        var fuzzyEma=Field<CheckBox>(surface,"FuzzyShowEma");
+        chart.SetCursorDate(date);
+        string[] EmaLayers()=>fuzzyCanvas.Children.OfType<System.Windows.Shapes.Path>()
+            .Select(path=>path.Tag as string).OfType<string>().ToArray();
+        Check(fuzzyEma.IsChecked==true &&
+              EmaLayers().SequenceEqual(new[]{"EMA20","EMA50","EMA100","EMA200"}),
+            "Fuzzy map must show all four price EMA layers by default");
+        fuzzyEma.IsChecked=false;
+        Call(chart,"RenderSeries");
+        Check(EmaLayers().Length==0 && Field<DateTime?>(chart,"_cursorDate")==date,
+            "Disabling Fuzzy EMA must remove the overlays and retain the cursor");
+        fuzzyEma.IsChecked=true;
+        Call(chart,"RenderSeries");
+        Check(EmaLayers().Length==4 && Field<DateTime?>(chart,"_cursorDate")==date,
+            "Re-enabling Fuzzy EMA must restore all overlays and retain the cursor");
+
+        var missedStopCard=Field<Border>(surface,"TradingMissedStopCard");
+        var originalExecutions=Field<IReadOnlyDictionary<DateTime,IReadOnlyList<TradingChandelierExecutionGroup>>>(
+            surface,"_tradingChandelierExecutionDetails");
+        Set(surface,"_tradingChandelierExecutionDetails",
+            new Dictionary<DateTime,IReadOnlyList<TradingChandelierExecutionGroup>>
+            {
+                [date.Date]=new[]{new TradingChandelierExecutionGroup("GPU-ZZ1",[new(710,710)])}
+            });
+        Call(surface,"UpdateTradingMissedStopCard",date);
+        Check(missedStopCard.Visibility==Visibility.Visible &&
+              ((Panel)missedStopCard.Parent).Children[1]==Field<StackPanel>(surface,"TradingAnalysisCards"),
+            "The missed-stop card must appear before the other cards on a stop date");
+        Call(surface,"UpdateTradingMissedStopCard",date.AddDays(1));
+        Check(missedStopCard.Visibility==Visibility.Collapsed,
+            "The missed-stop card must hide when the cursor moves to a date without a stop");
+        Set(surface,"_tradingChandelierExecutionDetails",originalExecutions);
         Check(ScorePalette.Rules2Boundaries.SequenceEqual(new[]{0.0,41.0,45.0,55.0,59.0,100.0}),
             "Rules2 calibrated score boundaries changed");
         Check(fuzzyCanvas.Children.OfType<TextBlock>().Count(t=>t.Text=="50")>=2,
@@ -1084,6 +1221,18 @@ internal static class Program
 
     static void CheckChandelierSimulation()
     {
+        DateTime latestSignalDate=new(2026,12,10);
+        DateTime projectedStopDate=new(2026,12,11);
+        Check(BreezeWindow.TradingActiveStopPlanDate(latestSignalDate,
+                  new[]{latestSignalDate,projectedStopDate})==projectedStopDate &&
+              BreezeWindow.TradingActiveStopPlanDate(latestSignalDate,
+                  new[]{latestSignalDate}) is null,
+            "Only a projected Stop after the latest signal date may be labelled active");
+        Check(BreezeWindow.TradingPositionPlanSignalDate(latestSignalDate,
+                  new[]{latestSignalDate.AddDays(-1),latestSignalDate},
+                  new[]{latestSignalDate.AddDays(-1),latestSignalDate})==latestSignalDate,
+            "The next-session plan must use the post-Stop position from the latest signal date");
+
         DateTime first=new(2026,1,5);
         var prices=new[]
         {

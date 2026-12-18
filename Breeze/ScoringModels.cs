@@ -21,7 +21,9 @@ internal sealed record HoldConfidencePoint(
     int TargetPosition = -1,
     double RawValue = double.NaN,
     double EntryThreshold = 50,
-    double ExitThreshold = 50);
+    double ExitThreshold = 50,
+    double ScoreBeforeStockDrawdowns = double.NaN,
+    int StockDrawdownLots = -1);
 
 internal sealed record HoldConfidenceSeries(
     IReadOnlyList<HoldConfidencePoint> Points,

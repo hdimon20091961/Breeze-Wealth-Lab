@@ -32,7 +32,7 @@ for (int index = 0; index < 900; index++)
 SentimentSeries series = SentimentCalculator.Calculate(spy, external, external, external,
     external, external, highs, lows, [spy], firstDate, firstDate.AddDays(899));
 Check(series.Points.Count == spy.Count, "All indicator series must retain master dates");
-Check(SentimentIndicatorCatalog.All.Length == 20, "Exactly twenty agreed indicator series");
+Check(SentimentIndicatorCatalog.All.Length == 23, "Exactly twenty-three agreed indicator series");
 Check(!SentimentIndicatorCatalog.All.Any(item => SentimentIndicatorCatalog.DisplayName(item).Contains("14,7")),
     "Market Setup must not expose the ensemble-only MyRSI 14,7");
 var up = new AroonUp(spy.Close, 40);
@@ -42,6 +42,15 @@ var plus = new DIPlus(spy, 14);
 var angle = new CorrelationAngle_rep(spy.Close, 28);
 var trend = new CorrelationTrend(spy.Close, 35);
 var vwma = new VWMA(spy.Close, 64, spy);
+Check(series.Points.Any(point => point.Zz1 == 0.0) && series.Points.Any(point => point.Zz1 == 1.0),
+    "ZZ1 target must contain both binary states");
+Check(series.Points.Any(point => point.Zz2 == 0.0) && series.Points.Any(point => point.Zz2 == 1.0),
+    "ZZ2 target must contain both binary states");
+Check(series.Points.Take(series.Points.Count - SentimentCalculator.Zz3ForwardSessions).Any(point => point.Zz3 == 0.0) &&
+      series.Points.Take(series.Points.Count - SentimentCalculator.Zz3ForwardSessions).Any(point => point.Zz3 == 1.0),
+    "ZZ3 target must contain both binary states");
+Check(series.Points.TakeLast(SentimentCalculator.Zz3ForwardSessions).All(point => double.IsNaN(point.Zz3)),
+    "ZZ3 target must leave its unknown future tail empty");
 double minusPeak = 1e-7, plusPeak = 1e-7, trendPeak = 1e-7;
 for (int index = 0; index < spy.Count; index++)
 {

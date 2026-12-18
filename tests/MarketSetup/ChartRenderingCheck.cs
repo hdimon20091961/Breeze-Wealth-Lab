@@ -65,6 +65,15 @@ internal static class ChartRenderingCheck
         Point[] originalIndicators = Lines(myRsiColor).Single().Points.ToArray();
         Check(originalIndicators.Length == 101, "Indicator viewport must use the shared dates");
 
+        chart.SetSelection([SentimentIndicator.Zz1], []);
+        chart.Refresh();
+        Point[] zz1Points = Lines(SentimentChart.ColorFor(SentimentIndicator.Zz1)).Single().Points.ToArray();
+        Check(zz1Points.Length == 101 && zz1Points.Select(point => point.X).Distinct().Count() == 101,
+            "ZZ target must draw exactly one value at each bar coordinate");
+
+        chart.SetSelection([SentimentIndicator.MyRsi, SentimentIndicator.MyRsiFast], []);
+        chart.Refresh();
+
         chart.SetSelection([SentimentIndicator.MyRsi, SentimentIndicator.MyRsiFast], [SentimentBreadth.Sp50]);
         chart.Refresh();
         Check(originalIndicators.SequenceEqual(Lines(myRsiColor).Single().Points),
