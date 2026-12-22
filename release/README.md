@@ -92,7 +92,11 @@ C:\Program Files\Quantacula, LLC\WealthLab 8:
 - Indicators.JohnEhlers_8Wealth.dll — реплики индикаторов John Ehlers.
 
 SHA256SUMS.txt содержит контрольные суммы выпуска.
-Пакеты нейросетей и рыночные данные не входят в поставку:
+Девять архивов рабочих ансамблей включены в [ensembles](ensembles).
+См. [манифест](ensembles/manifest.json) с исходными каталогами установки,
+размерами и SHA-256. Каждый архив содержит корневой каталог пакета,
+который при восстановлении распаковывается в default_install_root.
+Рыночные данные не входят в поставку:
 используются существующие каталоги D:\TorchSharp4GPU, D:\TorchSharp,
 D:\model_ensemble_Encog и D:\fear_greed_close.
 После замены DLL перезапустить Wealth-Lab и нажать Recalculate.

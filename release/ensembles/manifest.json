@@ -1,0 +1,97 @@
+{
+  "breeze_version": "0.14.5",
+  "snapshot_date": "2026-12-22",
+  "compression": "7z LZMA2 solid",
+  "packages": [
+    {
+      "package": "GPU-ZZ1",
+      "archive": "GPU-ZZ1.7z",
+      "default_install_root": "D:\\TorchSharp4GPU",
+      "package_directory": "trading_package_Jordan_ZZ1",
+      "files": 1200,
+      "original_bytes": 4084681,
+      "archive_bytes": 356529,
+      "sha256": "8f7b1eab0b7aca7293936a108002fc6db1a5f381963cc90563a250eb71e428f8"
+    },
+    {
+      "package": "GPU-ZZ2",
+      "archive": "GPU-ZZ2.7z",
+      "default_install_root": "D:\\TorchSharp4GPU",
+      "package_directory": "trading_package_Jordan_ZZ2",
+      "files": 1100,
+      "original_bytes": 3742858,
+      "archive_bytes": 325589,
+      "sha256": "d4456ecc33e70e59a13419f9d2f00b581b5f032a9902dcc939143b4c99306fe6"
+    },
+    {
+      "package": "GPU-ZZ3",
+      "archive": "GPU-ZZ3.7z",
+      "default_install_root": "D:\\TorchSharp4GPU",
+      "package_directory": "trading_package_Jordan_ZZ3",
+      "files": 1200,
+      "original_bytes": 4084205,
+      "archive_bytes": 355248,
+      "sha256": "ebe9c21a4cf28dfb2ad67251c34da0b8851d9843fa7a5c73505f30a737e6aaff"
+    },
+    {
+      "package": "Torch-ZZ1",
+      "archive": "Torch-ZZ1.7z",
+      "default_install_root": "D:\\TorchSharp",
+      "package_directory": "trading_package",
+      "files": 1758,
+      "original_bytes": 1265393,
+      "archive_bytes": 141921,
+      "sha256": "3f375e486956eed630e68dfc4e9ef8289f963e76d731ecc901ca8e760f3e9fb2"
+    },
+    {
+      "package": "Torch-ZZ2",
+      "archive": "Torch-ZZ2.7z",
+      "default_install_root": "D:\\TorchSharp",
+      "package_directory": "trading_package_zz2",
+      "files": 1490,
+      "original_bytes": 1072501,
+      "archive_bytes": 120402,
+      "sha256": "366f0dc001bad2c5c094423010ccedc85a742192a949e99129c12cdfb0411d6a"
+    },
+    {
+      "package": "Torch-ZZ1-Jordan",
+      "archive": "Torch-ZZ1-Jordan.7z",
+      "default_install_root": "D:\\TorchSharp",
+      "package_directory": "trading_package_J",
+      "files": 1200,
+      "original_bytes": 1218600,
+      "archive_bytes": 99583,
+      "sha256": "6845d71030cdd969696f8cb5fb20086b84453ee42015d9bcd5023fb97400c70c"
+    },
+    {
+      "package": "Torch-ZZ2-Jordan",
+      "archive": "Torch-ZZ2-Jordan.7z",
+      "default_install_root": "D:\\TorchSharp",
+      "package_directory": "trading_package_zz2_J",
+      "files": 1172,
+      "original_bytes": 1407572,
+      "archive_bytes": 87959,
+      "sha256": "acadc6a45ce54fc0978d6637a6f7c6805750180441286813306852c598756704"
+    },
+    {
+      "package": "Encog-ZZ1",
+      "archive": "Encog-ZZ1.7z",
+      "default_install_root": "D:\\model_ensemble_Encog",
+      "package_directory": "trading_package",
+      "files": 2400,
+      "original_bytes": 2701138,
+      "archive_bytes": 369489,
+      "sha256": "d2ae1c529b4e127a8522f221a734e83de6dd6b4bc07fc055f460b639fb4fcb6a"
+    },
+    {
+      "package": "Encog-ZZ2",
+      "archive": "Encog-ZZ2.7z",
+      "default_install_root": "D:\\model_ensemble_Encog",
+      "package_directory": "trading_package_zz2",
+      "files": 1058,
+      "original_bytes": 1209113,
+      "archive_bytes": 170364,
+      "sha256": "8e70effa10b3d8d6a4c7180bb0a7a479c8df5ce45ab19ad1893dd290c8cbb5f2"
+    }
+  ]
+}
