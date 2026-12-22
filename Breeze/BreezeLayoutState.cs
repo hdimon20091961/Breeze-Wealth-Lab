@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 
 namespace BreezeVL;
@@ -7,6 +7,35 @@ internal sealed class BreezeLayoutState
 {
     public int Version { get; set; } = 1;
     public string SelectedScoreModel { get; set; } = "Rules1";
+    public int SelectedMainTabIndex { get; set; }
+    public int SelectedAllBreezeTabIndex { get; set; }
+    public bool OverviewEma { get; set; }
+    public bool OverviewFull { get; set; } = true;
+    public bool OverviewSp50 { get; set; }
+    public bool OverviewSp100 { get; set; }
+    public bool OverviewSp200 { get; set; }
+    public bool OverviewNasdaq100 { get; set; }
+    public bool OverviewLogBreadth { get; set; }
+    public bool OverviewAtrp { get; set; } = true;
+    public int TitanicPersistentDays { get; set; } = 7;
+    public bool TitanicShowActive { get; set; } = true;
+    public bool TitanicShowPersistent { get; set; } = true;
+    public bool TitanicShowHold { get; set; } = true;
+    public bool TitanicShowNewHigh { get; set; } = true;
+    public bool TitanicShowNewLow { get; set; } = true;
+    public bool TitanicShowValue { get; set; } = true;
+    public bool ZweigShowHold { get; set; } = true;
+    public bool ZweigWorkingMode { get; set; }
+    public double Sp500RecoverySliderThreshold { get; set; } = 4.5;
+    public bool StockDrawdownsShowEma { get; set; }
+    public int StockDrawdownsPeak { get; set; } = 48;
+    public int StockDrawdownsDepth { get; set; } = 6;
+    public int StockDrawdownsEntry { get; set; } = 60;
+    public bool StockDrawdownsConfirm { get; set; } = true;
+    public bool StockDrawdownsUseTop { get; set; } = true;
+    public int StockDrawdownsTop { get; set; } = 99;
+    public bool StockDrawdownsUseLow { get; set; } = true;
+    public int StockDrawdownsLow { get; set; } = 17;
     public int ScoreProfile { get; set; } = 1;
     public bool[] TradingCollapsed { get; set; } = new bool[4];
     public bool TradingShowGpuZz1 { get; set; } = true;
@@ -31,6 +60,8 @@ internal sealed class BreezeLayoutState
     public double ContangoTopRatio { get; set; } = 2.0 / 3.0;
     public double TitanicTopRatio { get; set; } = 0.68;
     public double ZweigTopRatio { get; set; } = 0.68;
+    public double TitanicAnalysisRatio { get; set; } = 0.25;
+    public double ZweigAnalysisRatio { get; set; } = 0.25;
     public double NasdaqRepairPriceShare { get; set; } = 0.58;
     public double NasdaqRepairIssuesShare { get; set; } = 0.21;
     public double NasdaqRepairAnalysisRatio { get; set; } = 0.25;
@@ -38,6 +69,9 @@ internal sealed class BreezeLayoutState
     public bool NasdaqRepairShowQqq { get; set; }
     public bool NasdaqRepairShowEma { get; set; }
     public bool NasdaqRepairUseFirst70 { get; set; } = true;
+    public bool VxnReversalShowSpy { get; set; }
+    public bool VxnReversalShowQqq { get; set; } = true;
+    public bool VxnReversalShowEma { get; set; }
     public string NasdaqRepairMode { get; set; } = "Repair";
     public double StockDrawdownsPriceShare { get; set; } = 0.58;
     public double StockDrawdownsAnalysisRatio { get; set; } = 0.25;

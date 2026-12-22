@@ -164,8 +164,8 @@ internal sealed class TitanicChart : Border
         double BreadthY(double value) => breadthTop + breadthHeight * (1.0 - Math.Clamp(value, 0.0, breadthMax) / breadthMax);
         double TitanicY(double value) => breadthTop + breadthHeight * (1.0 - Math.Clamp(value, 0.0, 1.0));
 
-        AddText("SentimenTrader Titanic — Nasdaq", 12, 8, 16, Color.FromRgb(26, 73, 94), FontWeights.SemiBold);
-        AddText("QQQ within 3% of 252-day high in last 7 sessions AND Nasdaq New Lows > New Highs", 12, 29, 11, Color.FromRgb(78, 99, 108), FontWeights.Normal);
+        AddText("SentimenTrader Titanic — Nasdaq", 12, 8, 15, Color.FromRgb(26, 73, 94), FontWeights.SemiBold);
+        AddText("QQQ within 3% of 252-day high in last 7 sessions AND Nasdaq New Lows > New Highs", 12, 29, 10, Color.FromRgb(78, 99, 108), FontWeights.Normal);
 
         for (int tick = 0; tick < 5; tick++)
         {

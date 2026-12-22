@@ -331,7 +331,7 @@ internal sealed class BreadthChart : Border
         Brush axisBrush = new SolidColorBrush(Color.FromRgb(103, 105, 107));
         (double breadthMinimum, double breadthMaximum) = GetBreadthScaleBounds(visiblePoints);
 
-        AddText(_titleOverride ?? (_priceOnly ? "S&P 500 (SPY)" : _series.Name), 10, 6, 14,
+        AddText(_titleOverride ?? (_priceOnly ? "S&P 500 (SPY)" : _series.Name), 10, 6, 15,
             new SolidColorBrush(Color.FromRgb(37, 48, 61)), FontWeights.SemiBold);
         if (!_priceOnly)
         {
@@ -952,6 +952,12 @@ internal sealed class BreadthChart : Border
         DrawEmaLine(points, point => point.Ema50, x, y, Color.FromRgb(221, 126, 28), 1.35);
         DrawEmaLine(points, point => point.Ema100, x, y, Color.FromRgb(130, 76, 170), 1.45);
         DrawEmaLine(points, point => point.Ema200, x, y, Color.FromRgb(31, 128, 81), 1.7);
+        double legendX = 10, legendY = 23;
+        AddText("SPY EMA", legendX, legendY, 9, new SolidColorBrush(Color.FromRgb(65, 72, 68)), FontWeights.SemiBold);
+        AddText("20", legendX + 48, legendY, 9, new SolidColorBrush(Color.FromRgb(30, 112, 191)), FontWeights.SemiBold);
+        AddText("50", legendX + 67, legendY, 9, new SolidColorBrush(Color.FromRgb(221, 126, 28)), FontWeights.SemiBold);
+        AddText("100", legendX + 86, legendY, 9, new SolidColorBrush(Color.FromRgb(130, 76, 170)), FontWeights.SemiBold);
+        AddText("200", legendX + 111, legendY, 9, new SolidColorBrush(Color.FromRgb(31, 128, 81)), FontWeights.SemiBold);
     }
 
     private void DrawEmaLine(

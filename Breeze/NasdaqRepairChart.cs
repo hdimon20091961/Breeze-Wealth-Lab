@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -13,7 +13,8 @@ internal enum NasdaqRepairViewMode
 {
     Repair,
     VxnReversal,
-    StockDrawdowns
+    StockDrawdowns,
+    Sp500Recovery
 }
 
 internal sealed partial class NasdaqRepairChart : Border
@@ -161,7 +162,7 @@ internal sealed partial class NasdaqRepairChart : Border
     public bool TryBeginPaneResize(Point point)
     {
         if (_paneContentHeight <= 0) return false;
-        if (_mode != NasdaqRepairViewMode.Repair)
+        if (_mode != NasdaqRepairViewMode.Repair && _mode != NasdaqRepairViewMode.Sp500Recovery)
         {
             _activeDivider = Math.Abs(point.Y - _firstDividerY) <= 8 ? 1 : 0;
             return _activeDivider != 0;
@@ -176,7 +177,7 @@ internal sealed partial class NasdaqRepairChart : Border
         if (_activeDivider == 0 || _paneContentHeight <= 0) return;
         double ratio = Math.Clamp((point.Y - _top - (_activeDivider == 2 ? 15.0 : 5.0)) /
                                   _paneContentHeight, 0.10, 0.90);
-        if (_mode != NasdaqRepairViewMode.Repair)
+        if (_mode != NasdaqRepairViewMode.Repair && _mode != NasdaqRepairViewMode.Sp500Recovery)
         {
             _priceShare = Math.Clamp(ratio, 0.30, 0.85);
             RenderSeries();
@@ -204,6 +205,7 @@ internal sealed partial class NasdaqRepairChart : Border
     private void RenderSeries()
     {
         CloseEventHint();
+        if (_mode == NasdaqRepairViewMode.Sp500Recovery) { RenderSp500Recovery(); return; }
         if (_mode == NasdaqRepairViewMode.StockDrawdowns)
         {
             RenderStockDrawdowns();
@@ -576,6 +578,14 @@ internal sealed partial class NasdaqRepairChart : Border
     private void ShowEventHint()
     {
         _eventHintTimer.Stop();
+        if (_eventHintOwner is not null && _bounceHint is not null && _eventHintOwner.IsMouseOver)
+        {
+            _eventHintText.Text = _bounceHint;
+            _eventHintPopup.HorizontalOffset = Math.Clamp(Canvas.GetLeft(_eventHintOwner) + 16, 4, Math.Max(4, ActualWidth - 385));
+            _eventHintPopup.VerticalOffset = Math.Clamp(Canvas.GetTop(_eventHintOwner) + 8, 4, Math.Max(4, ActualHeight - 110));
+            _eventHintPopup.IsOpen = true;
+            return;
+        }
         if (_eventHintOwner is null || _eventHintPoint is null || !_eventHintOwner.IsMouseOver)
             return;
 
@@ -602,6 +612,7 @@ internal sealed partial class NasdaqRepairChart : Border
             _eventHintPopup.IsOpen = false;
         _eventHintOwner = null;
         _eventHintPoint = null;
+        _bounceHint = null;
     }
 
     private void DrawPriceSeries(
@@ -744,9 +755,9 @@ internal sealed partial class NasdaqRepairChart : Border
     private void DrawEmaLegend()
     {
         double x = 10;
-        if (_showSpy)
+        if (_showSpy || _mode == NasdaqRepairViewMode.StockDrawdowns)
             x = DrawFamily("SPY", SpyEmaColors, x);
-        if (_showQqq)
+        if (_showQqq && _mode != NasdaqRepairViewMode.StockDrawdowns)
             DrawFamily("QQQ", QqqEmaColors, x);
 
         double DrawFamily(string symbol, IReadOnlyList<Color> colors, double left)

@@ -82,6 +82,44 @@
             <Setter Property="ToolTipService.InitialShowDelay" Value="400"/>
             <Setter Property="ToolTipService.ShowDuration" Value="2147483647"/>
         </Style>
+        <Style x:Key="NavigationTabHeaderStyle" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType={x:Type TabItem}}}" Value="True">
+                    <Setter Property="FontWeight" Value="Bold"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="AllBreezeNavigationTabStyle" TargetType="TabItem">
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Padding" Value="7,2"/>
+            <Setter Property="Margin" Value="1,0,1,1"/>
+            <Setter Property="Foreground" Value="#34434F"/>
+            <Setter Property="Background" Value="#F2F6F8"/>
+            <Setter Property="BorderBrush" Value="#BFCBD3"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Background" Value="White"/>
+                                <Setter Property="Foreground" Value="#163F2B"/>
+                                <Setter Property="Panel.ZIndex" Value="1"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </wpf:ChildWindow.Resources>
     <DockPanel Background="{DynamicResource ContainerBackground}">
         <Grid DockPanel.Dock="Top" Margin="8,6" ClipToBounds="True">
@@ -277,8 +315,10 @@
                     <TabItem.Header>
                         <TextBlock Text="Titanic" Width="112" TextAlignment="Center"/>
                     </TabItem.Header>
-                    <DockPanel Background="White">
-                        <StackPanel DockPanel.Dock="Top" Background="White" Orientation="Horizontal" HorizontalAlignment="Center" Margin="6,4,6,0">
+                    <Grid Background="White">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions><ColumnDefinition x:Name="TitanicAnalysisColumn" Width="300" MinWidth="260"/><ColumnDefinition Width="5"/><ColumnDefinition x:Name="TitanicChartColumn" Width="*" MinWidth="320"/></Grid.ColumnDefinitions>
+                        <StackPanel Grid.Row="0" Grid.ColumnSpan="3" Background="White" Orientation="Horizontal" HorizontalAlignment="Center" Margin="6,4,6,4">
                             <CheckBox x:Name="TitanicShowActive" Content="Titanic Active" IsChecked="True"
                                       Foreground="#3199C8" FontWeight="SemiBold" Margin="5,0,0,0" VerticalAlignment="Center"
                                       Checked="TitanicLayerVisibilityChanged" Unchecked="TitanicLayerVisibilityChanged"/>
@@ -298,8 +338,29 @@
                                       Foreground="#2958B0" FontWeight="SemiBold" Margin="14,0,0,0" VerticalAlignment="Center"
                                       Checked="TitanicLayerVisibilityChanged" Unchecked="TitanicLayerVisibilityChanged"/>
                         </StackPanel>
-                        <local:TitanicChart x:Name="TitanicChart"/>
-                    </DockPanel>
+                        <Border Grid.Row="1" Grid.Column="0" Margin="5,4,2,4" Padding="12,10" Background="#F6F9FC" BorderBrush="#C7D3DF" BorderThickness="1" CornerRadius="4">
+                            <DockPanel>
+                                <Grid DockPanel.Dock="Top" Margin="0,0,0,7">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Width="25" Height="24" Margin="0,0,7,0" Padding="0" Background="Transparent" BorderBrush="#AAB8C5"
+                                            ToolTip="Скопировать весь отчёт Titanic" Click="CopyTitanicReportClick">
+                                        <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="#25303D" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Button>
+                                    <TextBlock Grid.Column="1" Text="Состояние Titanic" FontSize="15" FontWeight="SemiBold" Foreground="#25303D" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                </Grid>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel>
+                                    <Border Padding="9,7" Margin="0,0,0,9" Background="White" BorderBrush="#B9C8D5" BorderThickness="1" CornerRadius="4">
+                                        <TextBlock x:Name="TitanicStatusText" Text="Ожидание расчёта" TextWrapping="Wrap" FontSize="12" LineHeight="17"/>
+                                    </Border>
+                                    <TextBlock x:Name="TitanicResearchText" TextWrapping="Wrap" FontSize="12.5" LineHeight="18" Foreground="#303840"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <GridSplitter x:Name="TitanicAnalysisSplitter" Grid.Row="1" Grid.Column="1" Width="5" HorizontalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="#D7CFBB" DragCompleted="LayoutSplitterDragCompleted"/>
+                        <local:TitanicChart x:Name="TitanicChart" Grid.Row="1" Grid.Column="2"/>
+                    </Grid>
                 </TabItem>
                 <TabItem x:Name="SentimentTab">
                     <TabItem.Header>
@@ -718,8 +779,10 @@
                     <TabItem.Header>
                         <TextBlock Text="Zweig" Width="112" TextAlignment="Center"/>
                     </TabItem.Header>
-                    <DockPanel Background="White">
-                        <StackPanel DockPanel.Dock="Top" Background="White" Orientation="Horizontal" HorizontalAlignment="Center" Margin="6,4,6,0">
+                    <Grid Background="White">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions><ColumnDefinition x:Name="ZweigAnalysisColumn" Width="300" MinWidth="260"/><ColumnDefinition Width="5"/><ColumnDefinition x:Name="ZweigChartColumn" Width="*" MinWidth="320"/></Grid.ColumnDefinitions>
+                        <StackPanel Grid.Row="0" Grid.ColumnSpan="3" Background="White" Orientation="Horizontal" HorizontalAlignment="Center" Margin="6,4,6,4">
                             <TextBlock Text="Strong 60 / 11 / 21" VerticalAlignment="Center" FontWeight="SemiBold"/>
                             <CheckBox x:Name="UseWorkingZweig" Margin="18,0,0,0" VerticalAlignment="Center"
                                       Content="Working mode 60 / 13 / 15"
@@ -730,8 +793,29 @@
                                       Margin="18,0,0,0" VerticalAlignment="Center"
                                       Checked="HoldVisibilityChanged" Unchecked="HoldVisibilityChanged"/>
                         </StackPanel>
-                        <local:ZweigChart x:Name="ZweigChart"/>
-                    </DockPanel>
+                        <Border Grid.Row="1" Grid.Column="0" Margin="5,4,2,4" Padding="12,10" Background="#F6F9FC" BorderBrush="#C7D3DF" BorderThickness="1" CornerRadius="4">
+                            <DockPanel>
+                                <Grid DockPanel.Dock="Top" Margin="0,0,0,7">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Width="25" Height="24" Margin="0,0,7,0" Padding="0" Background="Transparent" BorderBrush="#AAB8C5"
+                                            ToolTip="Скопировать весь отчёт Zweig" Click="CopyZweigReportClick">
+                                        <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="#25303D" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Button>
+                                    <TextBlock Grid.Column="1" Text="Состояние Zweig" FontSize="15" FontWeight="SemiBold" Foreground="#25303D" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                </Grid>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel>
+                                    <Border Padding="9,7" Margin="0,0,0,9" Background="White" BorderBrush="#B9C8D5" BorderThickness="1" CornerRadius="4">
+                                        <TextBlock x:Name="ZweigStatusText" Text="Ожидание расчёта" TextWrapping="Wrap" FontSize="12" LineHeight="17"/>
+                                    </Border>
+                                    <TextBlock x:Name="ZweigResearchText" TextWrapping="Wrap" FontSize="12.5" LineHeight="18" Foreground="#303840"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <GridSplitter x:Name="ZweigAnalysisSplitter" Grid.Row="1" Grid.Column="1" Width="5" HorizontalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="#D7CFBB" DragCompleted="LayoutSplitterDragCompleted"/>
+                        <local:ZweigChart x:Name="ZweigChart" Grid.Row="1" Grid.Column="2"/>
+                    </Grid>
                 </TabItem>
                 <TabItem x:Name="NasdaqRepairTab">
                     <TabItem.Header>
@@ -847,11 +931,11 @@
                 </TabItem>
                 <TabItem x:Name="AllBreezeTab">
                     <TabItem.Header><TextBlock Text="All Breeze" Width="112" TextAlignment="Center"/></TabItem.Header>
-                    <TabControl x:Name="AllBreezeTabs">
+                    <TabControl x:Name="AllBreezeTabs" ItemContainerStyle="{StaticResource AllBreezeNavigationTabStyle}">
                         <TabControl.Template>
                             <ControlTemplate TargetType="TabControl">
                                 <DockPanel>
-                                    <Border DockPanel.Dock="Top" Background="White" Padding="0,5,0,0" BorderThickness="0">
+                                    <Border DockPanel.Dock="Top" Background="White" Padding="0,3,0,0" BorderThickness="0">
                                         <WrapPanel IsItemsHost="True"/>
                                     </Border>
                                     <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
@@ -860,7 +944,10 @@
                         </TabControl.Template>
                     </TabControl>
                 </TabItem>
-                <TabItem x:Name="StockDrawdownsTab" Header="S&amp;P 500 Stock Drawdowns">
+                <TabItem x:Name="StockDrawdownsTab">
+                    <TabItem.Header>
+                        <TextBlock Text="S&amp;P 500 Stock Drawdowns" Width="190" TextAlignment="Center"/>
+                    </TabItem.Header>
                     <Grid Background="White">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -905,13 +992,14 @@
                                 </StackPanel>
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                     <StackPanel>
-                                        <Border Margin="0,0,0,9" Padding="9,7" Background="White" BorderBrush="#B9C8D5"
+                                        <Border x:Name="StockDrawdownsStatusCard" Margin="0,0,0,9" Padding="9,7" Background="White" BorderBrush="#B9C8D5"
                                                 BorderThickness="1" CornerRadius="4">
                                             <TextBlock x:Name="StockDrawdownsStatus" Text="Ожидание расчёта" TextWrapping="Wrap" FontSize="12" LineHeight="17"/>
                                         </Border>
-                                        <Border Margin="0,0,0,9" Padding="9,7" Background="White" BorderBrush="#B9C8D5" BorderThickness="1" CornerRadius="4">
+                                        <Border x:Name="StockDrawdownsEventsCard" Visibility="Collapsed" Margin="0,0,0,9" Padding="9,7" Background="White" BorderBrush="#B9C8D5" BorderThickness="1" CornerRadius="4">
                                             <TextBlock x:Name="StockDrawdownsEvents" Text="Ожидание расчёта событий" TextWrapping="Wrap" FontSize="12" LineHeight="17"/>
                                         </Border>
+                                        <StackPanel x:Name="StockDrawdownsStatistics" Margin="0,0,0,12"/>
                                         <TextBlock x:Name="StockDrawdownsExplanation" TextWrapping="Wrap" FontSize="12.5"
                                                    LineHeight="18" Foreground="#303840"/>
                                     </StackPanel>
@@ -922,6 +1010,45 @@
                                       ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="#D7CFBB"
                                       DragCompleted="StockDrawdownsSplitterCompleted"/>
                         <local:NasdaqRepairChart x:Name="StockDrawdownsChart" Grid.Row="1" Grid.Column="2"/>
+                    </Grid>
+                </TabItem>
+                <TabItem x:Name="Sp500RecoveryTab">
+                    <TabItem.Header><TextBlock Text="S&amp;P 500 Recovery" Width="140" TextAlignment="Center"/></TabItem.Header>
+                    <Grid Background="White">
+
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1*" MinWidth="285"/>
+                            <ColumnDefinition Width="5"/>
+                            <ColumnDefinition Width="3*" MinWidth="320"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Margin="5,4,2,4" Padding="12,10" Background="#F6F9FC" BorderBrush="#C7D3DF" BorderThickness="1" CornerRadius="4">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                    <DockPanel LastChildFill="True">
+                                        <Button DockPanel.Dock="Right" Width="25" Height="24" Margin="7,0,0,0" Padding="0" Background="Transparent" BorderBrush="#AAB8C5" ToolTip="Скопировать отчёт S&amp;P 500 Recovery" Click="CopySp500RecoveryReport"><TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="13"/></Button>
+                                        <TextBlock Text="Порог срабатывания трёхдневного сигнала, % от Close" FontSize="13" TextWrapping="Wrap" Foreground="#25303D" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,4,0,0" LastChildFill="True">
+                                        <TextBlock x:Name="Sp500RecoveryThresholdValue" DockPanel.Dock="Right" Text="4,5%" Width="58" TextAlignment="Right" FontWeight="SemiBold" VerticalAlignment="Center" Margin="7,0,0,0"/>
+                                        <Slider x:Name="Sp500RecoveryThreshold" Minimum="4" Maximum="6" Value="4.5" TickFrequency="0.25" SmallChange="0.25" LargeChange="0.25" IsSnapToTickEnabled="True" TickPlacement="BottomRight" AutoToolTipPlacement="TopLeft" AutoToolTipPrecision="2" ValueChanged="RecoveryThresholdValueChanged" VerticalAlignment="Center" ToolTip="Порог роста Close, от 4 до 6%"/>
+                                    </DockPanel>
+                                </StackPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel>
+                                        <Border x:Name="Sp500RecoveryStatusCard" Visibility="Collapsed" Margin="0,0,0,9" Padding="9,7" Background="White" BorderBrush="#B9C8D5" BorderThickness="1" CornerRadius="4">
+                                            <TextBlock x:Name="Sp500RecoveryStatus" Text="Ожидание расчёта" TextWrapping="Wrap" FontSize="12" LineHeight="17"/>
+                                        </Border>
+                                        <Border x:Name="Sp500RecoveryEventsCard" Visibility="Collapsed" Margin="0,0,0,9" Padding="9,7" Background="White" BorderBrush="#B9C8D5" BorderThickness="1" CornerRadius="4">
+                                            <TextBlock x:Name="Sp500RecoveryEvents" TextWrapping="Wrap" FontSize="12" LineHeight="17"/>
+                                        </Border>
+                                        <StackPanel x:Name="Sp500RecoveryStatistics" Margin="0,0,0,10"/>
+                                        <TextBlock x:Name="Sp500RecoveryExplanation" TextWrapping="Wrap" FontSize="12.5" LineHeight="18" Foreground="#303840"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="#D7CFBB"/>
+                        <local:NasdaqRepairChart x:Name="Sp500RecoveryChart" Grid.Column="2"/>
                     </Grid>
                 </TabItem>
                 <TabItem x:Name="ContangoTab">

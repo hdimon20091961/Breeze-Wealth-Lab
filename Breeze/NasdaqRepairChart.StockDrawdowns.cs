@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Shapes;
 
 namespace BreezeVL;
@@ -13,6 +14,34 @@ internal sealed partial class NasdaqRepairChart
     private static readonly Color DrawdownPurple = Color.FromRgb(113, 24, 126);
     private static readonly Color DrawdownTop = Color.FromRgb(30, 42, 142);
     private static readonly Color DrawdownLow = Color.FromRgb(195, 42, 47);
+
+    private static byte StockDrawdownsAlpha(int lots) => lots switch { 3 => 84, 2 => 42, 1 => 21, _ => 0 };
+
+    private void DrawStockDrawdownsLegend()
+    {
+        double x = 10;
+        double y = 24;
+        if (ActualWidth >= 660) { x = 260; y = 5; }
+        else if (_showEma) x = 165;
+        double chipWidth = Math.Min(92, Math.Max(56, (ActualWidth - x - 12) / 4));
+        for (int lots = 3; lots >= 1; lots--)
+        {
+            var chip = new Rectangle
+            {
+                Width = chipWidth - 3, Height = 15,
+                Fill = new SolidColorBrush(Color.FromArgb(StockDrawdownsAlpha(lots), 0, 128, 0)),
+                Stroke = new SolidColorBrush(Color.FromRgb(122, 161, 133)), StrokeThickness = 0.6,
+                IsHitTestVisible = false
+            };
+            Canvas.SetLeft(chip, x);
+            Canvas.SetTop(chip, y);
+            _canvas.Children.Add(chip);
+            string label = lots switch { 3 => "3 лота · 1–16", 2 => "2 лота · 17–32", _ => "1 лот · 33–48" };
+            AddText(label, x + 3, y + 1, 9, Color.FromRgb(32, 82, 49), FontWeights.Normal);
+            x += chipWidth;
+        }
+        AddText("│ Вход", x + 3, y + 1, 9, Colors.Red, FontWeights.Normal);
+    }
 
     public void SetStockDrawdowns(PriceSeries? spy,
         IReadOnlyDictionary<DateTime, Sp500StockDrawdowns.Day>? days, Sp500StockDrawdowns.Settings settings)
@@ -67,6 +96,7 @@ internal sealed partial class NasdaqRepairChart
 
         AddText(Sp500StockDrawdowns.Name, 10, 7, 15, Color.FromRgb(32, 82, 49), FontWeights.SemiBold);
         if (_showEma) DrawEmaLegend();
+        DrawStockDrawdownsLegend();
         DrawPaneBackground(_top, priceHeight);
         DrawPaneBackground(breadthTop, breadthHeight);
         DrawPriceGrid(_top, priceHeight);
@@ -75,7 +105,7 @@ internal sealed partial class NasdaqRepairChart
             var day = days[i];
             double left = Math.Max(_left, X(i) - slotWidth / 2);
             double right = Math.Min(_left + _width, X(i) + slotWidth / 2);
-            byte alpha = day.Lots switch { 3 => 84, 2 => 42, 1 => 21, _ => 0 };
+            byte alpha = StockDrawdownsAlpha(day.Lots);
             if (alpha > 0)
             {
                 var band = new Rectangle { Width = right - left, Height = priceHeight,
@@ -86,9 +116,24 @@ internal sealed partial class NasdaqRepairChart
             }
             if (day.PositionEvent.StartsWith("Вход", StringComparison.Ordinal) ||
                 day.PositionEvent.StartsWith("Докупка", StringComparison.Ordinal))
+            {
                 _canvas.Children.Add(new Line { X1 = X(i), X2 = X(i), Y1 = _top, Y2 = _top + priceHeight,
-                    Stroke = new SolidColorBrush(Color.FromArgb(128, 255, 0, 0)), StrokeThickness = 2,
+                    Stroke = new SolidColorBrush(Color.FromArgb(128, 255, 0, 0)), StrokeThickness = 5,
                     IsHitTestVisible = false });
+                var prior = _drawdownDays.Values.LastOrDefault(point => point.Date < day.Date);
+                string message = $"{day.Date:yyyy-MM-dd} · {day.PositionEvent} · {day.Lots} из 3 лотов";
+                if (prior is not null)
+                {
+                    int threshold = prior.Signal == "TOP" ? _drawdownSettings.TopLevel : _drawdownSettings.EntryLevel;
+                    message += $"\nДата сигнала: {prior.Date:yyyy-MM-dd}. {prior.Signal}.\nДоля акций S&P 500 в просадке {_drawdownSettings.DrawdownDepth}% и более: {prior.Breadth:F2}%. Порог: {threshold}%.";
+                }
+                var hit = new Rectangle { Width = 12, Height = priceHeight, Fill = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)), Cursor = Cursors.Help };
+                Canvas.SetLeft(hit, X(i) - 6); Canvas.SetTop(hit, _top);
+                Panel.SetZIndex(hit, 900);
+                hit.MouseEnter += (_, _) => { CloseEventHint(); _eventHintOwner = hit; _bounceHint = message; _eventHintTimer.Start(); };
+                hit.MouseLeave += (_, _) => CloseEventHint();
+                _canvas.Children.Add(hit);
+            }
         }
         DrawPriceSeries("SPY", true, _drawdownPrices, _spyEma, X, _top, priceHeight,
             Color.FromRgb(38, 47, 42), true, false, SpyEmaColors);
