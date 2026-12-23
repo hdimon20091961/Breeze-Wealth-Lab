@@ -1,4 +1,5 @@
-﻿using System.Windows;
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
@@ -2211,8 +2212,8 @@ public partial class BreezeWindow : ChildWindow
         string model = CurrentScoreModel;
         if (MarketSetupDataLoader.TryLoad(model, out MarketSetupSeries series, out string error))
         {
-            _marketSetupSeries = series;
-            MarketSetupSpChart.SetMarketSetupOverlay(series, _selectedMarketSetupRule);
+            _marketSetupSeries = AddOperationalMarketSetupValues(series);
+            MarketSetupSpChart.SetMarketSetupOverlay(_marketSetupSeries, _selectedMarketSetupRule);
         }
         else
         {
@@ -2223,6 +2224,34 @@ public partial class BreezeWindow : ChildWindow
                     : DescribeMarketSetupEntry(_selectedMarketSetupEntry)) +
                     $"\n• Доступность\n{model} недоступна: {error}";
         }
+    }
+
+    private MarketSetupSeries AddOperationalMarketSetupValues(MarketSetupSeries series)
+    {
+        var repairByDate = _nasdaqRepairSeries?.Points.ToDictionary(p => p.Date.Date);
+        var vxnByDate = _vxnReversalSeries?.Points.ToDictionary(p => p.Date.Date);
+        return new MarketSetupSeries(series.Points.Select(point =>
+        {
+            var values = new Dictionary<string, double>(point.Values, StringComparer.Ordinal);
+            if (values.ContainsKey("B15"))
+                values["B15"] = repairByDate?.TryGetValue(point.Date.Date, out var repair) == true
+                    ? BreezeHoldPosition.Strategies.BreezeEventModelNew.NasdaqRepairDelayedValue(repair.ActiveStage != NasdaqRepairStage.None, repair.BarsSinceSignal) : 0;
+            if (values.ContainsKey("B16"))
+                values["B16"] = vxnByDate?.TryGetValue(point.Date.Date, out var vxn) == true ? vxn.ScoreValue : 0;
+            values["B17"] = _stockPresetResult is null ? double.NaN :
+                _stockPresetResult.Signals.ContainsKey(point.Date.Date) ? 1 : 0;
+            values["B18"] = _sp500RecoveryDays.TryGetValue(point.Date.Date, out var recovery)
+                ? string.IsNullOrEmpty(recovery.Event) ? 0 : 1 : double.NaN;
+            values["U04"] = StandardVixSettlement(point.Date.Year, point.Date.Month) == point.Date.Date ? 1 : 0;
+            return point with { Values = values };
+        }).ToArray());
+    }
+
+    private void RefreshOperationalMarketSetup()
+    {
+        if (_marketSetupSeries is not { Points.Count: > 0 }) return;
+        _marketSetupSeries = AddOperationalMarketSetupValues(_marketSetupSeries);
+        MarketSetupSpChart.SetMarketSetupOverlay(_marketSetupSeries, _selectedMarketSetupRule);
     }
 
     private void ContangoShowVixChanged(object sender, RoutedEventArgs e)
@@ -4221,6 +4250,7 @@ public partial class BreezeWindow : ChildWindow
             _nasdaqRepairSeries = NasdaqRepairCalculator.ApplyLifecycle(
                 _nasdaqRepairSeries, useFirst70);
             NasdaqRepairChart.SetRepairSeries(_nasdaqRepairSeries);
+            RefreshOperationalMarketSetup();
             if (_cursorDate.HasValue)
                 ApplyCursorValues(_cursorDate.Value);
         }
@@ -4977,8 +5007,13 @@ public partial class BreezeWindow : ChildWindow
         };
         string? myRsiWarning = BuildMyRsiLowerSaturationWarning(date);
         string? nasdaqRepairWarning = BuildNasdaqRepairWarning(date, includeOngoing: false);
+        var notifications = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["U03"] = calendarWarning, ["R01"] = myRsiWarning, ["B15"] = nasdaqRepairWarning,
+            ["B17"] = BuildStockDrawdownsWarning(date), ["B18"] = BuildSp500RecoveryWarning(date)
+        };
         string warning = string.Join(Environment.NewLine,
-            new[] { calendarWarning, myRsiWarning, nasdaqRepairWarning, BuildStockDrawdownsWarning(date), BuildSp500RecoveryWarning(date) }.OfType<string>()
+            Catalog.Notifications.GetProperty("order").EnumerateArray().Select(id => notifications[id.GetString()!]).OfType<string>()
                 .Where(text => !string.IsNullOrWhiteSpace(text)).Select(text => "• " + text));
         OperationalEventWarning.Text = warning;
         OperationalEventWarning.Visibility = string.IsNullOrWhiteSpace(warning)

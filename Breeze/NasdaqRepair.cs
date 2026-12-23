@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using WealthLab.Core;
 
 namespace BreezeVL;
@@ -34,13 +35,13 @@ internal sealed record NasdaqRepairSeries(
 
 internal static class NasdaqRepairCalculator
 {
-    internal const double DefaultIssuesLow = 25.0;
-    internal const double DefaultVolumeLow = 30.0;
-    internal const double DefaultPreliminaryLevel = 70.0;
-    internal const double DefaultConfirmedLevel = 75.0;
-    internal const int DefaultMaximumWait = 3;
-    internal const int DefaultConfirmationGap = 1;
-    internal const int DefaultActiveBars = 96;
+    internal static readonly double DefaultIssuesLow = Catalog.Number("NasdaqRepair", "DefaultIssuesLow");
+    internal static readonly double DefaultVolumeLow = Catalog.Number("NasdaqRepair", "DefaultVolumeLow");
+    internal static readonly double DefaultPreliminaryLevel = Catalog.Number("NasdaqRepair", "DefaultPreliminaryLevel");
+    internal static readonly double DefaultConfirmedLevel = Catalog.Number("NasdaqRepair", "DefaultConfirmedLevel");
+    internal static readonly int DefaultMaximumWait = Catalog.Int("NasdaqRepair", "DefaultMaximumWait");
+    internal static readonly int DefaultConfirmationGap = Catalog.Int("NasdaqRepair", "DefaultConfirmationGap");
+    internal static readonly int DefaultActiveBars = Catalog.Int("NasdaqRepair", "DefaultActiveBars");
 
     public static NasdaqRepairSeries Calculate(
         BarHistory advancing,

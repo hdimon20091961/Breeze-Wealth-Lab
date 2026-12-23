@@ -118,7 +118,7 @@ Check(titanicDescription.StartsWith("Soft: -5; Standard: -5; Hard: -5.\n") &&
     "Weights must replace the removed rule-number/type line, with Phase Map profile names and no duplicate section");
 Console.WriteLine($"Active rules: {BreezeRuleCatalog.Current.Rules.Count(rule => rule.IsActiveInBreeze)} / 77; profile labels and weight placement verified.");
 BreezeMarketCatalogSet catalog = BreezeMarketCatalog.Current;
-Check(catalog.Entries.Count == 151 && catalog.RuntimeCount == 88 && catalog.RuntimeActive == 34 &&
+Check(catalog.Entries.Count == 154 && catalog.RuntimeCount == 91 && catalog.RuntimeActive == 34 &&
       catalog.AcceptedSelected == 77 && catalog.AcceptedNonzero == 34,
     "The UI must distinguish all research entries, runtime rules and the accepted research model");
 foreach (string id in new[] { "VB01", "VB08", "PH01", "PH06", "PX01", "PX02", "ST01", "ST24", "EN01", "S1-G01" })
@@ -139,7 +139,7 @@ foreach (string id in Enumerable.Range(9, 8).Select(number => $"V{number:00}"))
     Check(entry.Family == "VIX и форма срочной кривой" && !string.IsNullOrWhiteSpace(entry.Definition),
         $"Contango 2 catalogue event {id} must retain its family and definition");
 }
-Console.WriteLine("Complete catalogue passed: 151 entries, including V09-V16 and B16; 88 runtime, 77 frozen scoring features, 77 accepted/34 nonzero.");
+Console.WriteLine("Complete catalogue passed: 154 entries, including V09-V16 and B16; 91 runtime, 77 frozen scoring features, 77 accepted/34 nonzero.");
 Check(BreezeRuleCatalog.Current.AdditionalStates.Count==11 && BreezeRuleCatalog.Current.AllRules.Count==88,"All eleven EMA display states must be enabled");
 var modelRows=M.LoadCached(@"D:\fear_greed_close\Breeze",@"D:\fear_greed_close\vix_term_structure.csv");
 int bearAge=0;
@@ -202,7 +202,7 @@ foreach (MarketSetupPoint point in setups.Points.Where(point => point.Value("U01
         "U01 explanation must match causal detector conditions");
 }
 Console.WriteLine($"Rule checks passed: {setups.Points.Count} dates, 77 Russian descriptions, T02 video reference, U01 sequence marks.");
-Check(Rules2MarketCatalog.Current.Entries.Count==11 && Rules2MarketCatalog.Current.RuntimeActive==9,
+Check(Rules2MarketCatalog.Current.Entries.Count==14 && Rules2MarketCatalog.Current.RuntimeActive==9,
     "Rules2 Market Setup must expose all 11 real factors and 9 nonzero-weight factors");
 Check(MarketSetupDataLoader.TryLoad("Rules2",out MarketSetupSeries rules2Setups,out string rules2Error),rules2Error);
 var rules2Inputs=BreezeRules2.Rules2InputData.Load(Rules2HoldConfidenceCalculator.DataDirectory,

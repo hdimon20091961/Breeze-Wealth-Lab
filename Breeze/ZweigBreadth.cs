@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 namespace BreezeVL;
 
 internal enum ZweigMode
@@ -24,10 +25,10 @@ internal sealed record ZweigSeries(
 
 internal static class ZweigBreadthCalculator
 {
-    private const int SmoothingPeriod = 10;
-    private const double ClassicStartLevel = 40.0;
-    private const double ClassicEndLevel = 61.5;
-    private const int ClassicTransitionWindow = 10;
+    private static readonly int SmoothingPeriod = Catalog.Int("Zweig", "SmoothingPeriod");
+    private static readonly double ClassicStartLevel = Catalog.Number("Zweig", "ClassicStartLevel");
+    private static readonly double ClassicEndLevel = Catalog.Number("Zweig", "ClassicEndLevel");
+    private static readonly int ClassicTransitionWindow = Catalog.Int("Zweig", "ClassicTransitionWindow");
 
     public static ZweigSeries Calculate(
         PriceSeries advancing,
@@ -37,9 +38,9 @@ internal static class ZweigBreadthCalculator
         DateTime displayStart,
         DateTime displayEnd)
     {
-        int trigger = 60;
-        int transitionDays = mode == ZweigMode.Strong ? 11 : 13;
-        int minimumMove = mode == ZweigMode.Strong ? 21 : 15;
+        int trigger = Catalog.Int("Zweig", "TriggerLevel");
+        int transitionDays = Catalog.Int("Zweig", mode == ZweigMode.Strong ? "StrongTransitionDays" : "WorkingTransitionDays");
+        int minimumMove = Catalog.Int("Zweig", mode == ZweigMode.Strong ? "StrongMinimumMove" : "WorkingMinimumMove");
 
         var advancingByDate = advancing.Points.ToDictionary(point => point.Date, point => point.Close);
         var decliningByDate = declining.Points.ToDictionary(point => point.Date, point => point.Close);
@@ -107,6 +108,7 @@ internal static class ZweigBreadthCalculator
         }
 
         var points = new List<ZweigPoint>();
+        int[] densityEnds = Catalog.Ints("Zweig", "DensityEnds"), densities = Catalog.Ints("Zweig", "Densities");
         int? lastSignalIndex = null;
         for (int index = 0; index < dates.Length; index++)
         {
@@ -116,9 +118,9 @@ internal static class ZweigBreadthCalculator
             int? age = lastSignalIndex.HasValue ? index - lastSignalIndex.Value : null;
             int density = age switch
             {
-                >= 0 and <= 50 => 30,
-                >= 51 and <= 65 => 15,
-                >= 66 and <= 85 => 5,
+                int a when a >= 0 && a <= densityEnds[0] => densities[0],
+                int a when a > densityEnds[0] && a <= densityEnds[1] => densities[1],
+                int a when a > densityEnds[1] && a <= densityEnds[2] => densities[2],
                 _ => 0
             };
             if (dates[index] < displayStart || dates[index] > displayEnd)

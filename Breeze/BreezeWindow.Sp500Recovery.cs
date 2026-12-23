@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -89,10 +90,10 @@ public partial class BreezeWindow
             Dictionary<double, RecoveryResult> cache = await Task.Run(() =>
             {
                 var result = new Dictionary<double, RecoveryResult>();
-                for (int step = 16; step <= 24; step++)
+                for (int step = 0; step <= Math.Round((Sp500Recovery.MaximumThreshold - Sp500Recovery.MinimumThreshold) / Sp500Recovery.ThresholdStep); step++)
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
-                    double threshold = step / 4.0;
+                    double threshold = Sp500Recovery.MinimumThreshold + step * Sp500Recovery.ThresholdStep;
                     List<Sp500Recovery.Trade> trades = [];
                     List<Sp500Recovery.FloorOutcome> outcomes = [];
                     var days = Sp500Recovery.Build(price, threshold, trades: trades, outcomes: outcomes);
@@ -126,6 +127,7 @@ public partial class BreezeWindow
     {
         if (!_recoveryCache.TryGetValue(_recoveryThreshold, out var result)) return;
         _sp500RecoveryDays = result.Days;
+        RefreshOperationalMarketSetup();
         BounceTables = result.Tables;
         Sp500RecoveryChart.SetSp500Recovery(_recoveryPrice, result.Days, _recoveryThreshold);
         Sp500RecoveryExplanation.Text = Sp500Recovery.Explanation(_recoveryThreshold);
@@ -137,11 +139,16 @@ public partial class BreezeWindow
     }
 
     private static double NormalizeRecoveryThreshold(double value) =>
-        double.IsFinite(value) ? Math.Clamp(Math.Round(value * 4, MidpointRounding.AwayFromZero) / 4, 4, 6) : Sp500Recovery.Three;
+        double.IsFinite(value) ? Math.Clamp(Sp500Recovery.MinimumThreshold + Math.Round((value - Sp500Recovery.MinimumThreshold) / Sp500Recovery.ThresholdStep, MidpointRounding.AwayFromZero) * Sp500Recovery.ThresholdStep, Sp500Recovery.MinimumThreshold, Sp500Recovery.MaximumThreshold) : Sp500Recovery.Three;
 
     private void InitializeRecoverySlider()
     {
         _recoveryThreshold = NormalizeRecoveryThreshold(_layoutState.Sp500RecoverySliderThreshold);
+        Sp500RecoveryThreshold.Minimum = Sp500Recovery.MinimumThreshold;
+        Sp500RecoveryThreshold.Maximum = Sp500Recovery.MaximumThreshold;
+        Sp500RecoveryThreshold.TickFrequency = Sp500Recovery.ThresholdStep;
+        Sp500RecoveryThreshold.SmallChange = Sp500Recovery.ThresholdStep;
+        Sp500RecoveryThreshold.LargeChange = Sp500Recovery.ThresholdStep;
         Sp500RecoveryThreshold.Value = _recoveryThreshold;
         UpdateRecoveryThresholdText();
         Sp500RecoveryThreshold.IsEnabled = false;
@@ -199,8 +206,9 @@ public partial class BreezeWindow
         if (price.Points is not { Count: > 0 } prices) return [];
         DateTime end = prices[^1].Date.Date;
         DateTime start = prices[0].Date.Date;
-        var twelve = trades.Where(t => t.Entry >= end.AddYears(-12)).ToArray();
-        var ten = trades.Where(t => t.Entry >= end.AddYears(-10)).ToArray();
+        int[] comparisonYears = Catalog.Ints("Recovery", "ComparisonYears");
+        var twelve = trades.Where(t => t.Entry >= end.AddYears(-comparisonYears[0])).ToArray();
+        var ten = trades.Where(t => t.Entry >= end.AddYears(-comparisonYears[1])).ToArray();
         string Average(IEnumerable<Sp500Recovery.Trade> data)
         {
             var a = data.ToArray();
@@ -217,7 +225,7 @@ public partial class BreezeWindow
         string three = "Close > " + Sp500Recovery.Percent(threshold);
         var stage3 = trades.Where(t => t.FirstSignal == 3).ToArray();
         List<string[]> comparison = [["SPY", Wins(twelve), Average(twelve), "0,00 п.п."]];
-        foreach (string symbol in new[] { "QQQ", "RSP", "DIA" })
+        foreach (string symbol in Catalog.Section("Recovery").GetProperty("AlternativeSymbols").EnumerateArray().Select(x => x.GetString()!))
         {
             if (!alternatives.TryGetValue(symbol, out var instrument))
             {
@@ -242,17 +250,17 @@ public partial class BreezeWindow
             ($"Результаты SPY · {start:yyyy}–{end:yyyy}", ["Период", "Прибыльных\nсделок", "Средний\nприрост"],
             [
                 Summary("Вся доступная история", trades),
-                Summary("12 лет", twelve), Summary("10 лет", ten)
+                Summary($"{comparisonYears[0]} лет", twelve), Summary($"{comparisonYears[1]} лет", ten)
             ]),
             ("Развитие сигналов · вся доступная история", ["Сигнал / подтверждение", "Порог\nроста", "Прибыльных\nсделок", "Средний\nприрост"],
             [
                 Stage("3 дня без подтверждения", three, stage3.Where(t => !t.Confirm4 && !t.Confirm5)),
-                Stage("3 дня + подтверждение на 4-й день", three + "\nClose > 6,25%", stage3.Where(t => t.Confirm4)),
-                Stage("3 дня + подтверждение только на 5-й день", three + "\nClose > 5,00%", stage3.Where(t => !t.Confirm4 && t.Confirm5)),
-                Stage("Первый сигнал на 4-й день", "Close > 6,25%", trades.Where(t => t.FirstSignal == 4)),
-                Stage("Первый сигнал на 5-й день", "Close > 5,00%", trades.Where(t => t.FirstSignal == 5))
+                Stage("3 дня + подтверждение на 4-й день", three + $"\nClose > {Sp500Recovery.Percent(Sp500Recovery.Four)}", stage3.Where(t => t.Confirm4)),
+                Stage("3 дня + подтверждение только на 5-й день", three + $"\nClose > {Sp500Recovery.Percent(Sp500Recovery.Five)}", stage3.Where(t => !t.Confirm4 && t.Confirm5)),
+                Stage("Первый сигнал на 4-й день", $"Close > {Sp500Recovery.Percent(Sp500Recovery.Four)}", trades.Where(t => t.FirstSignal == 4)),
+                Stage("Первый сигнал на 5-й день", $"Close > {Sp500Recovery.Percent(Sp500Recovery.Five)}", trades.Where(t => t.FirstSignal == 5))
             ]),
-            ("Исходный минимум не пробит по Close за 25 сессий после сигнала", ["Сигнал", "Не пробит / всего"],
+            ($"Исходный минимум не пробит по Close за {Sp500Recovery.FloorOutcomeSessions} сессий после сигнала", ["Сигнал", "Не пробит / всего"],
             [
                 FloorRow("Все сигналы", outcomes),
                 FloorRow("Трёхдневные", outcomes.Where(x => x.Days == 3)),

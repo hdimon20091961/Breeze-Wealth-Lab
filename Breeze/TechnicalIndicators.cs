@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 namespace BreezeVL;
 
 using System.Globalization;
@@ -25,10 +26,10 @@ internal sealed record MyRsiExitThreshold(
 
 internal static class TechnicalIndicatorCalculator
 {
-    public const int MyRsiPeriod = 14;
-    public const int FastMyRsiPeriod = 10;
-    public const int MyRsiSmoothPeriod = 8;
-    public const int AgcHalfLife = 77;
+    public static readonly int MyRsiPeriod = Catalog.Int("MyRsi", "MyRsiPeriod");
+    public static readonly int FastMyRsiPeriod = Catalog.Int("MyRsi", "FastMyRsiPeriod");
+    public static readonly int MyRsiSmoothPeriod = Catalog.Int("MyRsi", "MyRsiSmoothPeriod");
+    public static readonly int AgcHalfLife = Catalog.Int("MyRsi", "AgcHalfLife");
 
     internal static bool IsDisplayedAtLowerSaturation(double value) =>
         double.IsFinite(value) &&
@@ -108,10 +109,11 @@ internal static class TechnicalIndicatorCalculator
             return new(MyRsiPeriod, MyRsiSmoothPeriod, AgcHalfLife, []);
 
         double[] closes = prices.Points.Select(point => point.Close).ToArray();
-        double[] ema20 = Ema(closes, 20);
-        double[] ema50 = Ema(closes, 50);
-        double[] ema100 = Ema(closes, 100);
-        double[] ema200 = Ema(closes, 200);
+        int[] periods = Catalog.Ints("Rules1Core", "EmaPeriods");
+        double[] ema20 = Ema(closes, periods[0]);
+        double[] ema50 = Ema(closes, periods[1]);
+        double[] ema100 = Ema(closes, periods[2]);
+        double[] ema200 = Ema(closes, periods[3]);
         double[] myRsi = MyRsiRepAgc(closes, MyRsiPeriod, MyRsiSmoothPeriod, AgcHalfLife);
         double[] myRsi10 = MyRsiRepAgc(closes, FastMyRsiPeriod, MyRsiSmoothPeriod, AgcHalfLife);
         double[] atrp1 = Atrp1(prices.Points);

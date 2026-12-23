@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
@@ -48,6 +49,7 @@ internal static class Rules2RuleCatalog
             : OpenEmbedded(assembly, externalPath);
         using JsonDocument document = JsonDocument.Parse(stream);
         JsonElement root = document.RootElement;
+        Catalog.ValidateOperationalWeights("Rules2");
 
         string schema = RequiredString(root, "schema_version");
         string catalog = RequiredString(root, "catalog_version");
@@ -75,7 +77,7 @@ internal static class Rules2RuleCatalog
             JsonElement documentation = item.GetProperty("documentation");
             JsonElement sourceTime = documentation.GetProperty("source_time");
             string formula = RequiredString(detector, "implemented_formula");
-            string formulaRu = RequiredString(descriptions, id);
+            string formulaRu = RequiredString(Catalog.Entry(id), "definition");
             double soft = Finite(weights, "soft", id);
             double standard = Finite(weights, "standard", id);
             double hard = Finite(weights, "hard", id);
@@ -83,9 +85,9 @@ internal static class Rules2RuleCatalog
                 throw new InvalidDataException($"{FileName}: frozen Rules2 weight differs between profiles for {id}.");
             if (!string.Equals(RequiredString(detector, "calculation_status"), "implemented", StringComparison.Ordinal))
                 throw new InvalidDataException($"{FileName}: {id} is not marked implemented.");
-            if (!detector.TryGetProperty("parameters", out JsonElement detectorParameters))
-                throw new InvalidDataException($"{FileName}: {id} has no detector.parameters object.");
-            parameters.Add(id, detectorParameters.Clone());
+            if (RequiredString(detector, "parameter_ref") != "Rules2." + id)
+                throw new InvalidDataException($"{FileName}: invalid parameter reference for {id}.");
+            parameters.Add(id, Catalog.Section("Rules2").GetProperty(id));
 
             rules.Add(new BreezeRuleEntry(
                 index + 1, id, RequiredString(names, "ru"), RequiredString(names, "code"),
@@ -138,12 +140,14 @@ internal static class Rules2RuleCatalog
         feature.Validate(); h03.Validate(); h06.Validate(); h05.Validate(); f01.Validate(); f02.Validate(); f03.Validate(); f04.Validate();
 
         double W(string id) => rules.Single(r => r.Id == id).StandardWeight;
+        JsonElement scoring = root.GetProperty("scoring");
+        double rawBias = D(scoring, "raw_bias"), rawScale = D(scoring, "raw_scale");
+        if (!(rawScale > 0)) throw new InvalidDataException("Rules2 raw_scale must be positive.");
         var scoreWeights = new ScoreWeights(EarlyTurn: W("H01"), Failure: W("H02"), Resilience: W("H04"), EmaContext: W("EMA"),
             PullbackResume: W("H03"), LowBreadthNewLow: W("H06"), UnconfirmedStress: W("H05"),
             BreadthVelocity: W("F01"), EmaFanTrend: W("F02"), RecoveryAsymmetry: W("F03"),
-            VolumeConfirmation: W("F04"));
+            VolumeConfirmation: W("F04"), RawBias: rawBias, RawScale: rawScale);
 
-        JsonElement scoring = root.GetProperty("scoring");
         if (RequiredString(scoring, "normalization") != "reachable_raw_range_to_0_100" ||
             RequiredString(scoring, "weights_source") != "rules[].breeze.weights")
             throw new InvalidDataException($"{FileName}: unsupported scoring contract.");

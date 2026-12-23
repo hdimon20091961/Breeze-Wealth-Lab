@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text.Json;
 
 namespace BreezeVL;
@@ -17,7 +17,7 @@ internal sealed class BreezeLayoutState
     public bool OverviewNasdaq100 { get; set; }
     public bool OverviewLogBreadth { get; set; }
     public bool OverviewAtrp { get; set; } = true;
-    public int TitanicPersistentDays { get; set; } = 7;
+    public int TitanicPersistentDays { get; set; } = TitanicSyndromeCalculator.PersistentDays;
     public bool TitanicShowActive { get; set; } = true;
     public bool TitanicShowPersistent { get; set; } = true;
     public bool TitanicShowHold { get; set; } = true;
@@ -26,16 +26,16 @@ internal sealed class BreezeLayoutState
     public bool TitanicShowValue { get; set; } = true;
     public bool ZweigShowHold { get; set; } = true;
     public bool ZweigWorkingMode { get; set; }
-    public double Sp500RecoverySliderThreshold { get; set; } = 4.5;
+    public double Sp500RecoverySliderThreshold { get; set; } = Sp500Recovery.Three;
     public bool StockDrawdownsShowEma { get; set; }
-    public int StockDrawdownsPeak { get; set; } = 48;
-    public int StockDrawdownsDepth { get; set; } = 6;
-    public int StockDrawdownsEntry { get; set; } = 60;
-    public bool StockDrawdownsConfirm { get; set; } = true;
-    public bool StockDrawdownsUseTop { get; set; } = true;
-    public int StockDrawdownsTop { get; set; } = 99;
-    public bool StockDrawdownsUseLow { get; set; } = true;
-    public int StockDrawdownsLow { get; set; } = 17;
+    public int StockDrawdownsPeak { get; set; } = Sp500StockDrawdowns.Settings.Default.PeakSessions;
+    public int StockDrawdownsDepth { get; set; } = Sp500StockDrawdowns.Settings.Default.DrawdownDepth;
+    public int StockDrawdownsEntry { get; set; } = Sp500StockDrawdowns.Settings.Default.EntryLevel;
+    public bool StockDrawdownsConfirm { get; set; } = Sp500StockDrawdowns.Settings.Default.Confirm;
+    public bool StockDrawdownsUseTop { get; set; } = Sp500StockDrawdowns.Settings.Default.UseTop;
+    public int StockDrawdownsTop { get; set; } = Sp500StockDrawdowns.Settings.Default.TopLevel;
+    public bool StockDrawdownsUseLow { get; set; } = Sp500StockDrawdowns.Settings.Default.UseLow;
+    public int StockDrawdownsLow { get; set; } = Sp500StockDrawdowns.Settings.Default.LowLevel;
     public int ScoreProfile { get; set; } = 1;
     public bool[] TradingCollapsed { get; set; } = new bool[4];
     public bool TradingShowGpuZz1 { get; set; } = true;

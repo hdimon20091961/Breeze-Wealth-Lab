@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
@@ -43,6 +44,7 @@ internal static class BreezeRuleCatalog
         using (JsonDocument document = JsonDocument.Parse(stream))
         {
             JsonElement root = document.RootElement;
+        Catalog.ValidateOperationalWeights("Rules1");
             string schemaVersion = RequiredString(root, "schema_version");
             string catalogVersion = RequiredString(root, "catalog_version");
             string status = RequiredString(root, "status");
@@ -68,10 +70,7 @@ internal static class BreezeRuleCatalog
                     RequiredString(classification, "family"),
                     RequiredString(classification, "kind"),
                     RequiredString(detector, "implemented_formula"),
-                    root.TryGetProperty("detector_descriptions_ru", out JsonElement russianDetectors) &&
-                    russianDetectors.TryGetProperty(RequiredString(item, "id"), out JsonElement russianDetector)
-                        ? russianDetector.GetString() ?? string.Empty
-                        : RequiredString(documentation, "proposed_definition"),
+                    RequiredString(Catalog.Entry(RequiredString(item, "id")), "definition"),
                     breezeWeights.GetProperty("soft").GetDouble(),
                     breezeWeights.GetProperty("standard").GetDouble(),
                     breezeWeights.GetProperty("hard").GetDouble(),
@@ -96,10 +95,8 @@ internal static class BreezeRuleCatalog
                     RequiredString(documentation, "unresolved"))
                 {
                     DisplayDirection = detector.TryGetProperty("display_direction", out JsonElement direction) ? direction.GetInt32() : 1,
-                    Parameters = detector.TryGetProperty("parameters", out JsonElement parameters)
-                        ? new EmaStateParameters(parameters.GetProperty("atrp_max_percent").GetDouble(),
-                            parameters.GetProperty("breadth_thresholds").EnumerateArray().Select(v=>v.GetDouble()).ToArray(),
-                            parameters.GetProperty("confirmation_bars").GetInt32()) : null
+                    Parameters = detector.TryGetProperty("parameter_ref", out JsonElement parameterRef)
+                        ? ReadEmaParameters(parameterRef.GetString()!) : null
                 });
             }
 
@@ -126,6 +123,14 @@ internal static class BreezeRuleCatalog
             }
             return new BreezeRuleSet(schemaVersion, catalogVersion, status, source, core) { AdditionalStates=additional };
         }
+    }
+
+    private static EmaStateParameters ReadEmaParameters(string id)
+    {
+        JsonElement parameters = Catalog.Section(id);
+        return new(parameters.GetProperty("atrp_max_percent").GetDouble(),
+            parameters.GetProperty("breadth_thresholds").EnumerateArray().Select(v => v.GetDouble()).ToArray(),
+            parameters.GetProperty("confirmation_bars").GetInt32());
     }
 
     private static void Validate(IReadOnlyList<BreezeRuleEntry> rules, string source)

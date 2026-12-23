@@ -88,7 +88,7 @@ internal sealed partial class NasdaqRepairChart
             }
         }
         var values = days.SelectMany(d => new[] { d.Gain3, d.Gain4, d.Gain5 }).Where(double.IsFinite).ToArray();
-        double min = Math.Min(0, values.DefaultIfEmpty(0).Min()), max = Math.Max(Math.Max(7, _recoveryThreeThreshold + .1), values.DefaultIfEmpty(7).Max());
+        double min = Math.Min(0, values.DefaultIfEmpty(0).Min()), max = Math.Max(Math.Max(7, Math.Max(_recoveryThreeThreshold, Math.Max(Sp500Recovery.Four, Sp500Recovery.Five)) + .1), values.DefaultIfEmpty(7).Max());
         GridLines(gt, gh, min, max);
         GridLines(rt, rh, -1, 1);
         Curve(d => d.Gain3, gt, gh, min, max, Colors.Purple);
@@ -98,10 +98,10 @@ internal sealed partial class NasdaqRepairChart
         Level(Sp500Recovery.Four, gt, gh, min, max, Colors.Blue);
         Level(Sp500Recovery.Five, gt, gh, min, max, Colors.DarkOrange);
         Curve(d => d.Rsi, rt, rh, -1, 1, Colors.Red);
-        Level(-1, rt, rh, -1, 1, Colors.DarkBlue);
+        Level(Sp500Recovery.RsiFloor, rt, rh, -1, 1, Colors.DarkBlue);
         AddText($"3 дня Close {Sp500Recovery.Percent(_recoveryThreeThreshold)}", _left + 5, gt + 3, 10, Colors.Purple, FontWeights.Normal);
-        AddText("4 дня Close 6,25%", _left + 145, gt + 3, 10, Colors.Blue, FontWeights.Normal);
-        AddText("5 дней Close 5%", _left + 275, gt + 3, 10, Colors.DarkOrange, FontWeights.Normal);
+        AddText($"4 дня Close {Sp500Recovery.Percent(Sp500Recovery.Four)}", _left + 145, gt + 3, 10, Colors.Blue, FontWeights.Normal);
+        AddText($"5 дней Close {Sp500Recovery.Percent(Sp500Recovery.Five)}", _left + 275, gt + 3, 10, Colors.DarkOrange, FontWeights.Normal);
         AddText("MyRSI 10,8 + AGC(77)", _left + 5, rt + 3, 10, Colors.Red, FontWeights.Normal);
         DrawPaneDivider(_firstDividerY); DrawPaneDivider(_secondDividerY); DrawDateLabels(X); DrawCursor();
 

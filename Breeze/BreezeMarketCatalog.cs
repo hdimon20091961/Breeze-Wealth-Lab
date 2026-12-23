@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -42,8 +43,11 @@ internal static class BreezeMarketCatalog
         var entries = new List<BreezeMarketEntry>();
         foreach (JsonElement item in root.GetProperty("entries").EnumerateArray())
         {
+            if (item.TryGetProperty("model_only", out JsonElement modelOnly) && modelOnly.GetString() == "Rules2") continue;
             string id = item.GetProperty("id").GetString()!;
             runtime.TryGetValue(id, out BreezeRuleEntry? rule);
+            bool operational = item.TryGetProperty("operational", out JsonElement flag) && flag.GetBoolean();
+            if (operational) rule = OperationalRule(item, "Rules1");
             bool claimedRuntime = item.GetProperty("runtime_available").GetBoolean();
             if (claimedRuntime != (rule is not null))
                 throw new InvalidDataException($"Market catalogue/runtime mismatch for {id}.");
@@ -57,9 +61,12 @@ internal static class BreezeMarketCatalog
                 item.GetProperty("references").Clone(), item.GetProperty("accepted_membership").Clone()));
         }
         JsonElement counts = root.GetProperty("counts");
-        if (entries.Count != counts.GetProperty("catalogue").GetInt32() ||
-            runtime.Count != counts.GetProperty("runtime").GetInt32() ||
-            entries.Count(entry => entry.IsActiveInBreeze) != counts.GetProperty("runtime_active").GetInt32() ||
+        if (root.GetProperty("entries").GetArrayLength() != counts.GetProperty("catalogue").GetInt32() ||
+            entries.Count != counts.GetProperty("rules1_catalogue").GetInt32() ||
+            runtime.Count != counts.GetProperty("rules1_core_runtime").GetInt32() ||
+            entries.Count(entry => entry.RuntimeRule is not null) != counts.GetProperty("rules1_runtime").GetInt32() ||
+            root.GetProperty("entries").EnumerateArray().Count(e => e.GetProperty("runtime_available").GetBoolean()) != counts.GetProperty("runtime").GetInt32() ||
+            entries.Count(entry => entry.IsActiveInBreeze && runtime.ContainsKey(entry.Id)) != counts.GetProperty("runtime_active").GetInt32() ||
             entries.Select(entry => entry.Id).Distinct(StringComparer.Ordinal).Count() != entries.Count ||
             entries.Select(entry => entry.Number).Distinct().Count() != entries.Count ||
             runtime.Keys.Except(entries.Select(entry => entry.Id), StringComparer.Ordinal).Any() ||
@@ -70,8 +77,32 @@ internal static class BreezeMarketCatalog
             counts.GetProperty("accepted_selected").GetInt32(), counts.GetProperty("accepted_nonzero").GetInt32());
     }
 
+    internal static BreezeRuleEntry OperationalRule(JsonElement item, string model)
+    {
+        string id = item.GetProperty("id").GetString()!;
+        string name = item.GetProperty("name").GetString()!;
+        string definition = item.GetProperty("definition").GetString()!;
+        JsonElement weights = Catalog.Rules(model).GetProperty("operational_events").GetProperty(id).GetProperty("weights");
+        return new(item.GetProperty("number").GetInt32(), id, name, name,
+            item.GetProperty("family").GetString()!, "event", definition, definition,
+            weights.GetProperty("soft").GetDouble(), weights.GetProperty("standard").GetDouble(), weights.GetProperty("hard").GetDouble(),
+            false, 0, "operational", new("event", null, [], "", "", "operational"), "", "BreezeEventCatalog.json", "", "",
+            definition, definition, definition, "");
+    }
+
+    internal static IEnumerable<BreezeMarketEntry> OperationalEntries(string model)
+    {
+        foreach (string id in Catalog.Entries.EnumerateArray().Where(item => item.TryGetProperty("operational", out JsonElement flag) && flag.GetBoolean()).Select(item => item.GetProperty("id").GetString()!))
+        {
+            BreezeMarketEntry entry = Current.Entries.Single(e => e.Id == id);
+            yield return entry with { RuntimeRule = OperationalRule(Catalog.Entry(id), model) };
+        }
+    }
+
     public static string Describe(BreezeMarketEntry entry)
     {
+        if (entry.RuntimeRule is BreezeRuleEntry operational && operational.TorchWeightStatus == "operational")
+            return MarketSetupDescription.Build(operational) + "\nПараметры события: BreezeEventCatalog.json.";
         if (entry.RuntimeRule is BreezeRuleEntry runtime)
             return MarketSetupDescription.Build(runtime) + "\n• Реестр\nДатированный детектор включён в DLL; полный каталог " + Current.Version + "." +
                 (runtime.Id == "B15"

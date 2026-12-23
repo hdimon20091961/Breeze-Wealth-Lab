@@ -7,6 +7,8 @@
     <DefineConstants>$(DefineConstants);EVENT_MODEL_TEST</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Breeze/Sp500StockDrawdowns.cs" Link="Sp500StockDrawdowns.cs" />
+    <EmbeddedResource Include="../../Breeze/BreezeEventCatalog.json" Link="BreezeEventCatalog.json" />
     <Compile Include="..\..\Breeze\FuzzyMarketState.cs" Link="FuzzyMarketState.cs" />
     <Compile Include="..\..\Breeze\TechnicalIndicators.cs" Link="TechnicalIndicators.cs" />
     <Compile Include="..\..\Breeze\TitanicSyndrome.cs" Link="TitanicSyndrome.cs" />

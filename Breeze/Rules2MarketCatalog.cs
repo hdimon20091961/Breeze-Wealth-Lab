@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using System.Globalization;
 using BreezeRules2;
 
@@ -38,9 +39,9 @@ internal static class Rules2MarketCatalog
         using var emptyDocument = System.Text.Json.JsonDocument.Parse("{}");
         using var emptyArrayDocument = System.Text.Json.JsonDocument.Parse("[]");
         var entries = source.Rules.Select(rule => new BreezeMarketEntry(
-            rule.Number, rule.Id, rule.NameRu, rule.Family, rule.Kind, rule.ImplementedFormulaRu,
+            Catalog.Entry(rule.Id).GetProperty("number").GetInt32(), rule.Id, rule.NameRu, rule.Family, rule.Kind, rule.ImplementedFormulaRu,
             true, rule.StandardWeight != 0, rule,
-            emptyDocument.RootElement.Clone(), emptyArrayDocument.RootElement.Clone(), emptyDocument.RootElement.Clone())).ToArray();
+            emptyDocument.RootElement.Clone(), emptyArrayDocument.RootElement.Clone(), emptyDocument.RootElement.Clone())).Concat(BreezeMarketCatalog.OperationalEntries("Rules2")).ToArray();
         return new(source.CatalogVersion, entries, entries.Length, entries.Count(item => item.AcceptedNonzero));
     }
 }

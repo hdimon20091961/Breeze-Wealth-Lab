@@ -158,21 +158,21 @@ public readonly record struct ScoreWeights(
     double EarlyTurn, double Failure, double Resilience, double EmaContext,
     double PullbackResume, double LowBreadthNewLow, double UnconfirmedStress,
     double BreadthVelocity, double EmaFanTrend, double RecoveryAsymmetry,
-    double VolumeConfirmation)
+    double VolumeConfirmation, double RawBias = 50.0, double RawScale = 50.0)
 {
-    private double Denominator => Math.Abs(EarlyTurn) + Math.Abs(Failure) + Math.Abs(Resilience)
+    internal double Denominator => Math.Abs(EarlyTurn) + Math.Abs(Failure) + Math.Abs(Resilience)
         + Math.Abs(EmaContext) + Math.Abs(PullbackResume) + Math.Abs(LowBreadthNewLow)
         + Math.Abs(UnconfirmedStress) + Math.Abs(BreadthVelocity) + Math.Abs(EmaFanTrend)
         + Math.Abs(RecoveryAsymmetry) + Math.Abs(VolumeConfirmation);
 
-    public double MinimumScore => 50 + 50 * (
+    public double MinimumScore => RawBias + RawScale * (
         Math.Min(0, EarlyTurn) + Math.Min(0, Failure) + Math.Min(0, Resilience)
         - Math.Abs(EmaContext) + Math.Min(0, PullbackResume) + Math.Min(0, LowBreadthNewLow)
         + Math.Min(0, UnconfirmedStress) - Math.Abs(BreadthVelocity)
         - Math.Abs(EmaFanTrend) + Math.Min(0, RecoveryAsymmetry)
         - Math.Abs(VolumeConfirmation)) / Denominator;
 
-    public double MaximumScore => 50 + 50 * (
+    public double MaximumScore => RawBias + RawScale * (
         Math.Max(0, EarlyTurn) + Math.Max(0, Failure) + Math.Max(0, Resilience)
         + Math.Abs(EmaContext) + Math.Max(0, PullbackResume) + Math.Max(0, LowBreadthNewLow)
         + Math.Max(0, UnconfirmedStress) + Math.Abs(BreadthVelocity)
@@ -211,7 +211,7 @@ public readonly record struct ScoreWeights(
     public double Score(FeatureRow row)
     {
         double normalized = NormalizedScore(row);
-        return double.IsFinite(normalized) ? 50 + 50 * normalized : double.NaN;
+        return double.IsFinite(normalized) ? RawBias + RawScale * normalized : double.NaN;
     }
 }
 

@@ -4,8 +4,11 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+      <DefineConstants>$(DefineConstants);EVENT_MODEL_TEST</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../Breeze/BreezeEventCatalog.json" Link="BreezeEventCatalog.json" />
+    <Compile Include="../../Breeze.Strategies/BreezeHoldPositionStrategy_new.cs" Link="BreezeHoldPositionEventModel.cs" />
     <Compile Include="..\..\Breeze\VixTermStructure.cs" Link="VixTermStructure.cs" />
   </ItemGroup>
 </Project>

@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 namespace BreezeVL;
 
 internal sealed record TradingChandelierResult(
@@ -11,8 +12,8 @@ internal sealed record TradingChandelierResult(
 
 internal static class TradingChandelierSimulation
 {
-    internal const double StopPercent = 3.75;
-    internal const int ReentryDelayBars = 1;
+    internal static readonly double StopPercent = Catalog.Number("TradingChandelier", "StopPercent");
+    internal static readonly int ReentryDelayBars = Catalog.Int("TradingChandelier", "ReentryDelayBars");
 
     private sealed class Lot
     {

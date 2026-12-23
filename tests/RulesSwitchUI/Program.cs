@@ -27,7 +27,9 @@ internal static class Program
             string file=Path.Combine(@"C:\Program Files\Quantacula, LLC\WealthLab 8",name.Name+".dll");
             return File.Exists(file)?AssemblyLoadContext.Default.LoadFromAssemblyPath(file):null;
         };
-        string layoutPath=Path.Combine(Path.GetTempPath(),"breeze-layout-"+Guid.NewGuid().ToString("N")+".json");
+        string layoutDirectory=Path.GetFullPath(Path.Combine("tests","outputs","layout-tests"));
+        Directory.CreateDirectory(layoutDirectory);
+        string layoutPath=Path.Combine(layoutDirectory,"breeze-layout-"+Guid.NewGuid().ToString("N")+".json");
         BreezeLayoutStore.FilePathOverride=layoutPath;
         try
         {
@@ -62,12 +64,13 @@ internal static class Program
             new[] { "Fuzzy map", "Trading Ensemble", "Contango", "All Breeze", "Sentiment", "Market Setup" }),
             "The main tabs must have the approved order.");
         Check(inner.Items.Cast<TabItem>().Select(Header).SequenceEqual(
-            new[] { "S&P Breadths", "Titanic", "Zweig", "Nasdaq Repair", "VXN Reversal", "S&P 500 Stock Drawdowns" }),
+            new[] { "S&P Breadths", "Titanic", "Zweig", "Nasdaq Repair", "VXN Reversal", "S&P 500 Stock Drawdowns", "S&P 500 Recovery" }),
             "All Breeze tabs must have the approved order.");
         var repair = Field<TabItem>(surface, "NasdaqRepairTab");
         var vxn = Field<TabItem>(surface, "_vxnReversalTab");
         var mode = Field<ComboBox>(surface, "NasdaqRepairMode");
         tabs.SelectedItem = Field<TabItem>(surface, "AllBreezeTab");
+        surface.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { }));
         inner.SelectedItem = vxn;
         Check(vxn.Content is UIElement && repair.Content is null && mode.SelectedIndex == 1, "VXN page did not activate.");
         inner.SelectedItem = repair;
@@ -358,7 +361,7 @@ internal static class Program
         var setupTree=Field<TreeView>(surface,"MarketSetupRuleTree");
         Check(setupSummary.Text.StartsWith("Rules2:") && !setupTitle.Text.StartsWith("T02"),
             "Rules2 selection did not replace the Market Setup catalogue");
-        Check(setupDescription.Text.Contains("Вес Rules2") && setupTree.Items.Count==3,
+        Check(setupDescription.Text.Contains("Вес Rules2") && setupTree.Items.Count==5,
             "Rules2 Market Setup description/families are missing");
         string rules2SetupTitle=setupTitle.Text;
         one.IsChecked=true;Call(surface,"PopulateMarketSetupRuleTree");Call(surface,"RefreshMarketSetupData");

@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -20,13 +21,7 @@ public partial class BreezeWindow
     private bool _changingStockPreset;
     private string _stockDrawdownsBaseExplanation = string.Empty;
     private (string Title, string[] Header, string[][] Rows)[] _stockStatisticsTables = [];
-    private static readonly (string Name, Sp500StockDrawdowns.Settings Settings)[] StockPresets =
-    [
-        ("Wealth-Lab Optimization", Sp500StockDrawdowns.Settings.Default),
-        ("Sentiment Trader 5%/85%", new(48, 5, 85, false, false, 99, false, 17)),
-        ("Sentiment Trader 10%/66%", new(48, 10, 66, false, false, 99, false, 17)),
-        ("Sentiment Trader 20%/40%", new(48, 20, 40, false, false, 99, false, 17))
-    ];
+    private static readonly (string Name, Sp500StockDrawdowns.Settings Settings)[] StockPresets = Sp500StockDrawdowns.Presets;
     private record StockEvent(string Name, int Depth, int Threshold, DateTime SignalDate, double Breadth,
         DateTime? EntryDate, string Kind);
     private record StockPresetResult(
@@ -64,12 +59,12 @@ public partial class BreezeWindow
 
     private void InitializeStockDrawdownsControls()
     {
-        StockDrawdownsPeak.ItemsSource = new[] { 24, 36, 48, 64 };
-        StockDrawdownsDepth.ItemsSource = new[] { 4, 5, 6, 8, 10, 12, 14, 16, 20 };
-        StockDrawdownsEntry.ItemsSource = Enumerable.Range(8, 12).Select(value => value * 5).Append(66).Order().ToArray();
+        StockDrawdownsPeak.ItemsSource = Catalog.Ints("StockDrawdowns", "PeakChoices");
+        StockDrawdownsDepth.ItemsSource = Catalog.Ints("StockDrawdowns", "DepthChoices");
+        StockDrawdownsEntry.ItemsSource = Catalog.Ints("StockDrawdowns", "EntryChoices");
         StockDrawdownsPreset.ItemsSource = StockPresets.Select(preset => preset.Name).ToArray();
-        StockDrawdownsTop.ItemsSource = Enumerable.Range(90, 10);
-        StockDrawdownsLow.ItemsSource = Enumerable.Range(10, 11);
+        StockDrawdownsTop.ItemsSource = Catalog.Ints("StockDrawdowns", "TopChoices");
+        StockDrawdownsLow.ItemsSource = Catalog.Ints("StockDrawdowns", "LowChoices");
         StockDrawdownsPeak.SelectedItem = _stockSettings.PeakSessions;
         StockDrawdownsDepth.SelectedItem = _stockSettings.DrawdownDepth;
         StockDrawdownsEntry.SelectedItem = _stockSettings.EntryLevel;
@@ -200,6 +195,7 @@ public partial class BreezeWindow
             var presets = _stockPresetTask is { } task ? await task : null;
             if (generation != _stockDrawdownGeneration) return;
             _stockPresetResult = presets;
+            RefreshOperationalMarketSetup();
             var days = presets is not null && presets.Days.TryGetValue(settings, out var presetDays)
                 ? presetDays : await Task.Run(() =>
             {
@@ -331,9 +327,9 @@ public partial class BreezeWindow
         var tables = new List<(string Title, string[] Header, string[][] Rows)>
         {
             ("Sentiment Trader · 4 месяца", ["Режим", "Доля роста", "Медианный прирост"],
-                [["5%/85%", "около 74%", "—"], ["10%/66%", "82%", "+6,5%"], ["20%/40%", "85%", "+8,0%"]]),
+                Catalog.Section("StockDrawdowns").GetProperty("ResearchSentiment").EnumerateArray().Select(row => row.EnumerateArray().Select(v => v.GetString()!).ToArray()).ToArray()),
             ("Wealth-Lab · отдельная проверка", ["Настройки", "Прибыльных сделок"],
-                [["48/6%/85%, подтверждение, выход через 64 сессии", "10/11"]])
+                Catalog.Section("StockDrawdowns").GetProperty("ResearchWealthLab").EnumerateArray().Select(row => row.EnumerateArray().Select(v => v.GetString()!).ToArray()).ToArray())
         };
         if (asOf.HasValue && _sp500PriceSeries is { } price && _stockDrawdownDays is not null && price.Points.Count > 0)
         {
@@ -343,7 +339,7 @@ public partial class BreezeWindow
             var entries = _stockDrawdownDays.Values.Where(point => point.Signal == "Основной сигнал" || point.Signal == "TOP")
                 .Where(point => indices.ContainsKey(point.Date.Date)).Select(point => indices[point.Date.Date] + 1).Distinct().ToArray();
             var rows = new List<string[]>();
-            foreach (int horizon in new[] { 8, 16, 32, 48, 64, 96 })
+            foreach (int horizon in Catalog.Ints("StockDrawdowns", "StatisticsHorizons"))
             {
                 var returns = entries.Where(entry => entry + horizon < points.Count &&
                     points[entry + horizon].Date.Date <= asOf.Value.Date && points[entry].Open > 0)

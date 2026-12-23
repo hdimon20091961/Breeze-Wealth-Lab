@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using WealthLab.Core;
 using WealthLab.Data;
 
@@ -42,19 +43,19 @@ internal sealed record VxnHistoryLoadResult(
 internal static class VxnReversalCalculator
 {
     internal const string Symbol = "^VXN";
-    internal const int RangeSessions = 8;
-    internal const double BuyBelow = 25.0;
-    internal const double ArmAtOrAbove = 98.0;
-    internal const int RedToGreenMaximum = 3;
-    internal const int FullWeightSessions = 9;
-    internal const int FadeSessions = 2;
-    internal const int ActiveSessions = FullWeightSessions + FadeSessions;
-    internal const double Rules1Weight = 10.0;
-    internal const double FadeRules1Weight = 8.0;
-    internal const int QqqDrawdownLookback = 100;
-    internal const double NearHighMaximum = 1.0;
-    internal const double DeepCorrectionMinimum = 5.0;
-    internal const double WeakZoneMultiplier = 0.5;
+    internal static readonly int RangeSessions = Catalog.Int("VxnReversal", "RangeSessions");
+    internal static readonly double BuyBelow = Catalog.Number("VxnReversal", "BuyBelow");
+    internal static readonly double ArmAtOrAbove = Catalog.Number("VxnReversal", "ArmAtOrAbove");
+    internal static readonly int RedToGreenMaximum = Catalog.Int("VxnReversal", "RedToGreenMaximum");
+    internal static readonly int FullWeightSessions = Catalog.Int("VxnReversal", "FullWeightSessions");
+    internal static readonly int FadeSessions = Catalog.Int("VxnReversal", "FadeSessions");
+    internal static int ActiveSessions => FullWeightSessions + FadeSessions;
+    internal static double Rules1Weight => BreezeRuleCatalog.Current.ById("B16").StandardWeight;
+    internal static double FadeRules1Weight => Rules1Weight * Catalog.Number("VxnReversal", "FadeMultiplier");
+    internal static readonly int QqqDrawdownLookback = Catalog.Int("VxnReversal", "QqqDrawdownLookback");
+    internal static readonly double NearHighMaximum = Catalog.Number("VxnReversal", "NearHighMaximum");
+    internal static readonly double DeepCorrectionMinimum = Catalog.Number("VxnReversal", "DeepCorrectionMinimum");
+    internal static readonly double WeakZoneMultiplier = Catalog.Number("VxnReversal", "WeakZoneMultiplier");
 
     internal static VxnHistoryLoadResult LoadHistory(
         IEnumerable<DataSet> dataSets,
@@ -253,7 +254,7 @@ internal static class VxnReversalCalculator
     {
         double ageMultiplier = activeAge >= 0 && activeAge < FullWeightSessions
             ? 1.0
-            : activeAge < ActiveSessions ? FadeRules1Weight / Rules1Weight : 0.0;
+            : activeAge < ActiveSessions ? Catalog.Number("VxnReversal", "FadeMultiplier") : 0.0;
         return Math.Clamp(drawdownMultiplier, 0.0, 1.0) * ageMultiplier;
     }
 

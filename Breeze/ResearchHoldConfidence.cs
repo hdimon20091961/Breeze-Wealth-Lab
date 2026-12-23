@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using System.IO;
 using M = BreezeHoldPosition.Strategies.BreezeEventModelNew;
 
@@ -19,7 +20,7 @@ internal static class ResearchHoldConfidenceCalculator
 {
     private static readonly string DataDirectory = @"D:\fear_greed_close\Breeze";
     private static readonly string CurvePath = @"D:\fear_greed_close\vix_term_structure.csv";
-    private const double BiasPct = 50.0;
+    private static readonly double BiasPct = Catalog.Scoring("Rules1").GetProperty("bias").GetDouble();
 
     public static bool TryCalculate(int profile, NasdaqRepairSeries? repairSeries,
         VxnReversalSeries? vxnSeries,
@@ -39,6 +40,9 @@ internal static class ResearchHoldConfidenceCalculator
                 .ToDictionary(point => point.Date.Date)
                 ?? new Dictionary<DateTime, VxnReversalPoint>();
             var points = new List<HoldConfidencePoint>(rows.Count);
+            var thresholds = Catalog.Scoring("Rules1").GetProperty("profiles").GetProperty(profileName.ToLowerInvariant());
+            double entry = thresholds.GetProperty("entry").GetDouble(), exit = thresholds.GetProperty("exit").GetDouble();
+            bool holding = false;
             for (int i = 0; i < rows.Count; i++)
             {
                 M.Row row = rows[i];
@@ -52,14 +56,15 @@ internal static class ResearchHoldConfidenceCalculator
                 double baseScore = M.ScoreRow(row, weights, BiasPct);
                 int lots = stockDrawdownStages is not null &&
                     stockDrawdownStages.TryGetValue(row.Date.Date, out int stage) ? stage : -1;
-                double value = Math.Clamp(baseScore + Sp500StockDrawdowns.DefaultPoints(lots), 0.0, 100.0);
+                double value = Math.Clamp(baseScore + Sp500StockDrawdowns.DefaultPoints(lots, profile), 0.0, 100.0);
+                holding = holding ? value >= exit : value >= entry;
                 double drawdownPoints = value - baseScore;
                 var contributions = M.Features
                     .Select((feature, index) => new Contribution(
                         feature.Id, feature.Name, weights[index] * row.Get(feature.Id)))
                     .Where(item => Math.Abs(item.Value) > 0.0000001)
                     .ToList();
-                if (drawdownPoints > 0)
+                if (drawdownPoints != 0)
                     contributions.Add(new Contribution(Sp500StockDrawdowns.Name,
                         Sp500StockDrawdowns.Name, drawdownPoints));
                 string support = DescribeContribution(contributions
@@ -102,7 +107,8 @@ internal static class ResearchHoldConfidenceCalculator
                     active,
                     topContributions,
                     ScoreBeforeStockDrawdowns: baseScore,
-                    StockDrawdownLots: lots));
+                    StockDrawdownLots: lots,
+                    EntryThreshold: entry, ExitThreshold: exit, TargetPosition: holding ? ModelPositionSizing.FullContracts : 0));
             }
             if (points.Count == 0)
                 throw new InvalidOperationException("The research model produced no usable dates after its 252-bar warm-up.");

@@ -36,7 +36,9 @@ internal sealed partial class NasdaqRepairChart
             Canvas.SetLeft(chip, x);
             Canvas.SetTop(chip, y);
             _canvas.Children.Add(chip);
-            string label = lots switch { 3 => "3 лота · 1–16", 2 => "2 лота · 17–32", _ => "1 лот · 33–48" };
+            int stage = 3 - lots;
+            int from = stage == 0 ? 1 : Sp500StockDrawdowns.ExitAges[stage - 1] + 1;
+            string label = $"{lots} {(lots == 1 ? "лот" : "лота")} · {from}–{Sp500StockDrawdowns.ExitAges[stage]}";
             AddText(label, x + 3, y + 1, 9, Color.FromRgb(32, 82, 49), FontWeights.Normal);
             x += chipWidth;
         }

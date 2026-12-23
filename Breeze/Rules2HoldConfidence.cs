@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using System.Globalization;
 using System.IO;
 using BreezeRules2;
@@ -86,18 +87,21 @@ internal static class Rules2HoldConfidenceCalculator
             if (action == Rules2Action.Buy) holding = true;
             else if (action == Rules2Action.Sell) holding = false;
             // Contributions are expressed in the same normalized points as the UI score.
+            double denominator = Weights.Denominator;
             var contributions = new (string Name, double Points)[]
             {
-                ("ранний разворот цены при нижнем MyRSI и росте широт", row.EarlyTurn),
-                ("подтверждённый срыв раннего восстановления", -4.5 * row.Failure),
-                ("ослабление быстрой широты при устойчивой долгой широте", -2.5 * row.Resilience),
-                ("порядок четырёх EMA", -1.5 * row.EmaContext),
-                ("возврат цены над EMA20 при удержанной EMA50", row.PullbackResume),
-                ("ценовой стресс при сохраняющемся контанго VIX", -.25 * row.UnconfirmedStress),
-                ("согласованная скорость четырёх широт", .5 * row.BreadthVelocity),
-                ("согласованные расстояния и наклоны EMA", 1.75 * row.EmaFanTrend),
-                ("относительный объём SPY с направлением движения цены", -row.VolumeConfirmation)
-            }.Select(c => (c.Name, Points: c.Points * (50.0 / 14.0) * 100 / span))
+                ("ранний разворот цены при нижнем MyRSI и росте широт", Weights.EarlyTurn * row.EarlyTurn),
+                ("подтверждённый срыв раннего восстановления", Weights.Failure * row.Failure),
+                ("ослабление быстрой широты при устойчивой долгой широте", Weights.Resilience * row.Resilience),
+                ("порядок четырёх EMA", Weights.EmaContext * row.EmaContext),
+                ("возврат цены над EMA20 при удержанной EMA50", Weights.PullbackResume * row.PullbackResume),
+                ("ценовой стресс при сохраняющемся контанго VIX", Weights.UnconfirmedStress * row.UnconfirmedStress),
+                ("согласованная скорость четырёх широт", Weights.BreadthVelocity * row.BreadthVelocity),
+                ("согласованные расстояния и наклоны EMA", Weights.EmaFanTrend * row.EmaFanTrend),
+                ("относительный объём SPY с направлением движения цены", Weights.VolumeConfirmation * row.VolumeConfirmation),
+                ("новый минимум при низкой широте", Weights.LowBreadthNewLow * row.LowBreadthNewLow),
+                ("асимметрия восстановления", Weights.RecoveryAsymmetry * row.RecoveryAsymmetry)
+            }.Select(c => (c.Name, Points: c.Points * (Weights.RawScale / denominator) * 100 / span))
                 .Where(c => double.IsFinite(c.Item2) && Math.Abs(c.Item2) > 1e-9).ToArray();
             string Describe((string Name, double Points) c) =>
                 $"{c.Name}: {c.Points.ToString("+0.0;-0.0;0.0", CultureInfo.CurrentCulture)} балла к оценке модели";
@@ -111,7 +115,7 @@ internal static class Rules2HoldConfidenceCalculator
                 ? $"Rules2 {profileName}: {value:F1} из 100; вход {entry:0.##}, выход {exit:0.##}."
                 : "Rules2: новой достоверной оценки нет; прежняя позиция сохраняется.";
             points.Add(new(row.Date, value, 0, 0, 0, 0, 0, 0, 0, 0,
-                rationale, profileName, support, risk, top, top, "Rules2", holding ? 10 : 0,
+                rationale, profileName, support, risk, top, top, "Rules2", holding ? Catalog.Scoring("Rules2").GetProperty("contracts").GetInt32() : 0,
                 raw, entry, exit));
         }
         return new HoldConfidenceSeries(points);

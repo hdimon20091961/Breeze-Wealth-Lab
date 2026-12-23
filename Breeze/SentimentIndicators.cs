@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using WealthLab.AdvancedSmoothers;
 using WealthLab.Core;
 using WealthLab.Indicators;
@@ -155,20 +156,20 @@ internal static class SentimentCalculator
 {
     // Ensemble feature transforms with the agreed ZZ1/ZZ2 defaults.
     // Breeze keeps its own two MyRSI_rep(14,8)/(10,8) + AGC(77) series.
-    public const int ArsiPeriod = 14;
-    public const int HurstPeriod = 120;
-    public const int CmfPeriod = 80;
-    public const int DecibelPeriod = 96;
-    public const int JockerEmaPeriod = 3;
-    public const int JockerHighLowPeriod = 65;
-    public const int MarketBreadthEmaPeriod = 1;
-    public const int MarketBreadthVwmaPeriod = 64;
-    public const int Zz1SmoothingPeriod = 8;
-    public const int Zz1Shift = 3;
-    public const double Zz2ReversalPercentage = 2.5;
-    public const int Zz3AtrpPeriod = 14;
-    public const int Zz3ForwardSessions = 7;
-    public const double Zz3AtrpThreshold = 0.6;
+    public static readonly int ArsiPeriod = Catalog.Int("Sentiment", "ArsiPeriod");
+    public static readonly int HurstPeriod = Catalog.Int("Sentiment", "HurstPeriod");
+    public static readonly int CmfPeriod = Catalog.Int("Sentiment", "CmfPeriod");
+    public static readonly int DecibelPeriod = Catalog.Int("Sentiment", "DecibelPeriod");
+    public static readonly int JockerEmaPeriod = Catalog.Int("Sentiment", "JockerEmaPeriod");
+    public static readonly int JockerHighLowPeriod = Catalog.Int("Sentiment", "JockerHighLowPeriod");
+    public static readonly int MarketBreadthEmaPeriod = Catalog.Int("Sentiment", "MarketBreadthEmaPeriod");
+    public static readonly int MarketBreadthVwmaPeriod = Catalog.Int("Sentiment", "MarketBreadthVwmaPeriod");
+    public static readonly int Zz1SmoothingPeriod = Catalog.Int("Sentiment", "Zz1SmoothingPeriod");
+    public static readonly int Zz1Shift = Catalog.Int("Sentiment", "Zz1Shift");
+    public static readonly double Zz2ReversalPercentage = Catalog.Number("Sentiment", "Zz2ReversalPercentage");
+    public static readonly int Zz3AtrpPeriod = Catalog.Int("Sentiment", "Zz3AtrpPeriod");
+    public static readonly int Zz3ForwardSessions = Catalog.Int("Sentiment", "Zz3ForwardSessions");
+    public static readonly double Zz3AtrpThreshold = Catalog.Number("Sentiment", "Zz3AtrpThreshold");
 
     public const string CnnFearGreedSymbol = "MODEL_CNN_FEAR_GREED";
     public const string RiskMeasureSymbol = "RISK_MEASURE";

@@ -459,8 +459,10 @@ public static class BreezeEventModelNew
     }
     public static double NasdaqRepairDelayedValue(bool active, int barsSinceSignal)
     {
-        if (!active || barsSinceSignal < 48 || barsSinceSignal >= 96) return 0;
-        return barsSinceSignal < 64 ? 1.0 : 2.0 / 3.0;
+        if (!active || barsSinceSignal < EventCatalogParameters.Int("NasdaqRepair", "ScoreStartAge") ||
+            barsSinceSignal >= EventCatalogParameters.Int("NasdaqRepair", "ScoreEndAge")) return 0;
+        return barsSinceSignal < EventCatalogParameters.Int("NasdaqRepair", "ScoreFadeAge")
+            ? 1.0 : EventCatalogParameters.Number("NasdaqRepair", "ScoreFadeMultiplier");
     }
 
     public static void ApplyNasdaqRepair(Row row, bool active, int barsSinceSignal)
@@ -611,10 +613,11 @@ public static class BreezeEventModelNew
     {
         var s=new double[c.Length]; var r=Enumerable.Repeat(double.NaN,c.Length).ToArray();
         if(c.Length==0)return r; s[0]=c[0]; if(c.Length>1)s[1]=c[1];
-        double a=Math.Exp(-Math.Sqrt(2)*Math.PI/8), a1=-2*a*Math.Cos(Math.Sqrt(2)*Math.PI/8), a2=a*a,b=(1+a1+a2)/2;
+        int smoothing=EventCatalogParameters.Int("MyRsi", "MyRsiSmoothPeriod");
+        double a=Math.Exp(-Math.Sqrt(2)*Math.PI/smoothing), a1=-2*a*Math.Cos(Math.Sqrt(2)*Math.PI/smoothing), a2=a*a,b=(1+a1+a2)/2;
         for(int i=2;i<c.Length;i++)s[i]=b*(c[i]+c[i-1])-a1*s[i-1]-a2*s[i-2];
-        double peak=1e-7, decay=Math.Pow(0.5,1.0/77);
-        for(int i=Math.Max(8,period);i<c.Length;i++)
+        double peak=1e-7, decay=Math.Pow(0.5,1.0/EventCatalogParameters.Int("MyRsi", "AgcHalfLife"));
+        for(int i=Math.Max(smoothing,period);i<c.Length;i++)
         {
             double up=0,down=0;
             for(int j=0;j<period;j++){double delta=s[i-j]-s[i-j-1]; if(delta>0)up+=delta; else down-=delta;}
@@ -625,11 +628,15 @@ public static class BreezeEventModelNew
 
     public static void Build(List<Row> rows)
     {
+        double P(string id, string name) => EventCatalogParameters.Number(id, name);
+        int I(string id, string name) => EventCatalogParameters.Int(id, name);
+        int lookback = I("Rules1Core", "CompleteHistory"), warmup = I("Rules1Core", "Warmup");
+        int[] emaPeriods = EventCatalogParameters.Ints("Rules1Core", "EmaPeriods");
         double[] closes=rows.Select(r=>r.Close).ToArray();
         var tradingDays=rows.Select(r=>r.Date.Date).ToHashSet();
         var spxMonthlyExpirations=AdjustedSpxMonthlyExpirations(rows,tradingDays);
-        var emas=new[]{20,50,100,200}.Select(n=>Ema(closes,n)).ToArray();
-        var slow=MyRsi(closes,14); var fast=MyRsi(closes,10);
+        var emas=emaPeriods.Select(n=>Ema(closes,n)).ToArray();
+        var slow=MyRsi(closes,I("MyRsi", "MyRsiPeriod")); var fast=MyRsi(closes,I("MyRsi", "FastMyRsiPeriod"));
         int stable=0, break20=-1, lastPickup=-1, lastRelease=-1, titanicEnd=-1, lastFastZero=-1, lastSlowZero=-1;
         double allPeak=0, legPeak=0, legTrough=0; int legDirection=0; var downLegs=new Queue<int>();
         var completedCorrections=new List<(int End,double Depth,double[] Breadth)>();
@@ -641,15 +648,15 @@ public static class BreezeEventModelNew
             r.Body=100*(r.Close/r.Open-1); double pc=i==0?r.Close:rows[i-1].Close;
             r.Atr=100*Math.Max(r.High-r.Low,Math.Max(Math.Abs(r.High-pc),Math.Abs(r.Low-pc)))/r.Close;
             allPeak=Math.Max(allPeak,r.Close);
-            if(i<20 || !r.Complete || !rows.Skip(i-20).Take(20).All(x=>x.Complete))
+            if(i<lookback || !r.Complete || !rows.Skip(i-lookback).Take(lookback).All(x=>x.Complete))
             {
                 stable=0; break20=lastPickup=lastRelease=titanicEnd=lastFastZero=lastSlowZero=-1;
                 legDirection=0; downLegs.Clear(); correctionLow=-1; correctionDepth=0; completedCorrections.Clear();
                 foreach(var f in Features)r.Values[f.Id]=double.NaN;
                 continue;
             }
-            var p=rows[i-1]; var past=rows.Skip(i-20).Take(20).ToArray();
-            var prev5=past.Skip(15).ToArray(); var prev10=past.Skip(10).ToArray();
+            var p=rows[i-1]; var past=rows.Skip(i-lookback).Take(lookback).ToArray();
+            var prev5=past.TakeLast(I("Rules1Core","ShortWindow")).ToArray(); var prev10=past.TakeLast(I("Rules1Core","MediumWindow")).ToArray();
             bool order=r.E[0]>r.E[1]&&r.E[1]>r.E[2]&&r.E[2]>r.E[3];
             var slopes=Enumerable.Range(0,4).Select(k=>r.E[k]-p.E[k]).ToArray();
             var down=Enumerable.Range(0,4).Select(k=>Down(p.Close,p.E[k],r.Close,r.E[k])).ToArray();
@@ -657,91 +664,92 @@ public static class BreezeEventModelNew
             double[] bd=Enumerable.Range(0,4).Select(k=>r.B[k]-p.B[k]).ToArray();
             int rising=bd.Count(x=>x>0), falling=bd.Count(x=>x<0);
             bool green=r.Close>r.Open, red=r.Close<r.Open;
-            double peak252=rows.Skip(Math.Max(0,i-251)).Take(Math.Min(252,i+1)).Max(x=>x.Close), dd=100*(1-r.Close/peak252);
+            int peakWindow=I("T08", "PeakWindow");
+            double peak252=rows.Skip(Math.Max(0,i-peakWindow+1)).Take(Math.Min(peakWindow,i+1)).Max(x=>x.Close), dd=100*(1-r.Close/peak252);
             double bodyMedian=Median(past.Select(x=>Math.Abs(x.Body))), atrMedian=Median(past.Select(x=>x.Atr));
             double range=r.High-r.Low, wick=Math.Min(r.Open,r.Close)-r.Low;
             bool roll=r.Date.AddDays(r.Dte).Date!=p.Date.AddDays(p.Dte).Date;
             void Set(string id,double value)=>r.Values[id]=value;
             void Yes(string id,bool value)=>Set(id,Flag(value));
             Set("T01",Flag(order)); Set("T02",slopes.Count(x=>x>0)/4.0);
-            stable=order&&slopes.All(x=>x>0)&&r.Close>r.E[0]&&r.B.All(x=>x>=50)&&r.Atr<=2 ? stable+1:0;
-            Set("T03",Clip(stable/5.0)); Yes("T04",slopes[0]<0&&slopes.Skip(1).All(x=>x>0)||slopes[0]<0&&slopes[1]<0&&slopes[2]>0&&slopes[3]>0);
-            Set("T05",Clip((Math.Max(0,r.Close-r.E[0])+Enumerable.Range(0,3).Sum(k=>Math.Max(0,r.E[k]-r.E[k+1])))/r.Close/0.10));
-            Yes("T06",order&&(r.E[0]-r.E[3])/r.Close<=0.02); Yes("T07",r.E.All(e=>r.Close<e)); Set("T08",Clip(dd/20));
+            stable=order&&slopes.All(x=>x>0)&&r.Close>r.E[0]&&r.B.All(x=>x>=P("T03", "BreadthMinimum"))&&r.Atr<=P("T03", "AtrpMaximum") ? stable+1:0;
+            Set("T03",Clip(stable/P("T03", "ConfirmationSessions"))); Yes("T04",slopes[0]<0&&slopes.Skip(1).All(x=>x>0)||slopes[0]<0&&slopes[1]<0&&slopes[2]>0&&slopes[3]>0);
+            Set("T05",Clip((Math.Max(0,r.Close-r.E[0])+Enumerable.Range(0,3).Sum(k=>Math.Max(0,r.E[k]-r.E[k+1])))/r.Close/P("T05", "DistanceScale")));
+            Yes("T06",order&&(r.E[0]-r.E[3])/r.Close<=P("T06", "ConvergenceMaximum")); Yes("T07",r.E.All(e=>r.Close<e)); Set("T08",Clip(dd/P("T08", "DrawdownScale")));
             if(legDirection==0){legPeak=legTrough=r.Close;legDirection=1;}
-            if(legDirection==1){legPeak=Math.Max(legPeak,r.Close);if(r.Close<=legPeak*0.99){downLegs.Enqueue(i);legDirection=-1;legTrough=r.Close;}}
-            else{legTrough=Math.Min(legTrough,r.Close);if(r.Close>=legTrough*1.01){legDirection=1;legPeak=r.Close;}}
-            while(downLegs.Count>0&&downLegs.Peek()<i-19)downLegs.Dequeue();
-            Set("T09",Clip(downLegs.Count/3.0)); Set("T10",Clip((1-r.Close/allPeak)/0.20));
+            if(legDirection==1){legPeak=Math.Max(legPeak,r.Close);if(r.Close<=legPeak*P("T09", "DownFactor")){downLegs.Enqueue(i);legDirection=-1;legTrough=r.Close;}}
+            else{legTrough=Math.Min(legTrough,r.Close);if(r.Close>=legTrough*P("T09", "UpFactor")){legDirection=1;legPeak=r.Close;}}
+            while(downLegs.Count>0&&downLegs.Peek()<i-I("T09", "Lookback")+1)downLegs.Dequeue();
+            Set("T09",Clip(downLegs.Count/P("T09", "LegScale"))); Set("T10",Clip((1-r.Close/allPeak)/P("T10", "DrawdownScale")));
             Set("E01",down.Count(x=>x)/4.0); Set("E02",r.E.Count(e=>r.Low<e&&r.Close>=e)/4.0); Yes("E03",down[0]&&down[1]);
             if(down[0])break20=i; if(r.Close<r.E[1]||r.Close>=r.E[0])break20=-1;
-            Yes("E04",break20>=0&&i-break20<=4); Set("E05",up.Count(x=>x)/4.0);
+            Yes("E04",break20>=0&&i-break20<=I("E04", "GraceSessions")); Set("E05",up.Count(x=>x)/4.0);
             int[] a={0,1,2,1}, b={1,2,3,3}; double pairCross=0;
             for(int k=0;k<4;k++){if(Up(p.E[a[k]],p.E[b[k]],r.E[a[k]],r.E[b[k]]))pairCross++;if(Down(p.E[a[k]],p.E[b[k]],r.E[a[k]],r.E[b[k]]))pairCross--;}
-            Set("E06",pairCross/4); Yes("E07",down[2]&&p.Close>p.E[2]&&p.Close<p.E[1]&&past.Take(19).Any(x=>x.Close<x.E[2]));
-            bool[] lower=r.R.Select(x=>x<=-0.999).ToArray(), upper=r.R.Select(x=>x>=0.999).ToArray();
-            bool[] release=Enumerable.Range(0,2).Select(k=>Up(p.R[k],-0.999,r.R[k],-0.999)).ToArray();
-            bool[] leave=Enumerable.Range(0,2).Select(k=>Down(p.R[k],0.999,r.R[k],0.999)).ToArray();
+            Set("E06",pairCross/4); Yes("E07",down[2]&&p.Close>p.E[2]&&p.Close<p.E[1]&&past.Take(I("E07", "Lookback")).Any(x=>x.Close<x.E[2]));
+            bool[] lower=r.R.Select(x=>x<=-P("MyRsi", "Saturation")).ToArray(), upper=r.R.Select(x=>x>=P("MyRsi", "Saturation")).ToArray();
+            bool[] release=Enumerable.Range(0,2).Select(k=>Up(p.R[k],-P("MyRsi", "Saturation"),r.R[k],-P("MyRsi", "Saturation"))).ToArray();
+            bool[] leave=Enumerable.Range(0,2).Select(k=>Down(p.R[k],P("MyRsi", "Saturation"),r.R[k],P("MyRsi", "Saturation"))).ToArray();
             Set("R01",lower.Count(x=>x)/2.0); Set("R02",upper.Count(x=>x)/2.0); Set("R03",release.Count(x=>x)/2.0); Set("R04",leave.Count(x=>x)/2.0);
             Set("R05",Enumerable.Range(0,2).Sum(k=>Flag(Up(p.R[k],0,r.R[k],0))-Flag(Down(p.R[k],0,r.R[k],0)))/2);
             if(Up(p.R[1],0,r.R[1],0))lastFastZero=i; if(Up(p.R[0],0,r.R[0],0))lastSlowZero=i;
             Yes("R06",r.R[1]>0&&r.R[0]<=0); Set("R07",upper.All(x=>x)?1:lower.All(x=>x)?-1:0); Yes("R08",leave.All(x=>x));
-            Set("B01",r.B.Average()/100); Set("B02",(Clip((8-r.B[0])/5)+Clip((12-r.B[1])/5)+Clip((20-r.B[2])/10))/3); Set("B03",Clip((15-r.B[2])/10));
+            Set("B01",r.B.Average()/100); Set("B02",(Clip((P("B02", "Sma50Upper")-r.B[0])/P("B02", "Sma50Range"))+Clip((P("B02", "Sma100Upper")-r.B[1])/P("B02", "Sma100Range"))+Clip((P("B02", "Sma200Upper")-r.B[2])/P("B02", "Sma200Range")))/3); Set("B03",Clip((P("B03", "Upper")-r.B[2])/P("B03", "Range")));
             Set("B04",rising/4.0); Set("B05",Enumerable.Range(0,4).Count(k=>r.B[k]>r.BO[k])/4.0);
-            Yes("B06",(p.Get("R03")>0||p.Close>p.Open&&rows[i-2].Close<rows[i-2].Open)&&rising>=2&&r.Close>=p.Close);
+            Yes("B06",(p.Get("R03")>0||p.Close>p.Open&&rows[i-2].Close<rows[i-2].Open)&&rising>=I("B06", "RisingBreadths")&&r.Close>=p.Close);
             var peakPast=past.OrderByDescending(x=>x.Close).First(); Set("B07",r.Close>peakPast.Close?Enumerable.Range(0,4).Count(k=>r.B[k]<peakPast.B[k])/4.0:0);
-            int lowIndex=Enumerable.Range(i-20,18).OrderBy(k=>rows[k].Close).First(); var low=rows[lowIndex];
-            bool retest=r.Close<=low.Close*1.005 && rows.Skip(lowIndex+1).Take(i-lowIndex-1).Any(x=>x.Close>=low.Close*1.01);
+            int lowIndex=Enumerable.Range(i-lookback,lookback-I("B08", "SearchExclusion")).OrderBy(k=>rows[k].Close).First(); var low=rows[lowIndex];
+            bool retest=r.Close<=low.Close*P("B08", "RetestFactor") && rows.Skip(lowIndex+1).Take(i-lowIndex-1).Any(x=>x.Close>=low.Close*P("B08", "ReboundFactor"));
             Set("B08",retest?Enumerable.Range(0,4).Count(k=>r.B[k]>low.B[k])/4.0:0);
-            Set("B09",Enumerable.Range(0,4).Count(k=>rows[i-5].B[k]<rows[i-10].B[k]&&r.B[k]>=rows[i-5].B[k]&&rows.Skip(i-2).Take(3).All(x=>x.B[k]>=rows.Skip(i-10).Take(8).Min(y=>y.B[k])))/4.0);
-            Yes("B10",r.B[0]<50&&r.B[2]>=50&&bd[2]>0); Set("B11",bd.Select(x=>Clip(x/10)).Average()); Yes("B12",bd[3]>0&&bd.Take(3).Count(x=>x>0)<2);
-            var recent10=rows.Skip(i-9).Take(10).ToArray(); Yes("B13",r.B[2]>=60&&recent10.Max(x=>x.B[2])-recent10.Min(x=>x.B[2])<=5&&r.Close>rows[i-10].Close);
-            double localDd=100*(1-r.Close/rows.Skip(i-19).Take(20).Max(x=>x.Close));
-            var analogues=completedCorrections.Where(x=>x.End>=i-252&&Math.Abs(x.Depth-localDd)<=2).OrderBy(x=>Math.Abs(x.Depth-localDd)).ThenByDescending(x=>x.End).ToArray();
-            Set("B14",localDd>=3&&analogues.Length>0?Clip((analogues[0].Breadth.Average()-r.B.Average())/20):0);
+            Set("B09",Enumerable.Range(0,4).Count(k=>rows[i-I("B09","TrendFirst")].B[k]<rows[i-I("B09","TrendSecond")].B[k]&&r.B[k]>=rows[i-I("B09","TrendFirst")].B[k]&&rows.Skip(i-I("B09","Confirmation")+1).Take(I("B09","Confirmation")).All(x=>x.B[k]>=rows.Skip(i-I("B09","TrendSecond")).Take(I("B09","ReferenceWindow")).Min(y=>y.B[k])))/4.0);
+            Yes("B10",r.B[0]<P("B10", "FastWeak")&&r.B[2]>=P("B10", "SlowStrong")&&bd[2]>0); Set("B11",bd.Select(x=>Clip(x/P("B11", "ImpulseScale"))).Average()); Yes("B12",bd[3]>0&&bd.Take(3).Count(x=>x>0)<I("B12", "RisingBreadthsMaximum"));
+            int plateauLookback=I("B13","Lookback"); var recent10=rows.Skip(i-plateauLookback+1).Take(plateauLookback).ToArray(); Yes("B13",r.B[2]>=P("B13", "MinimumBreadth")&&recent10.Max(x=>x.B[2])-recent10.Min(x=>x.B[2])<=P("B13", "BreadthRange")&&r.Close>rows[i-plateauLookback].Close);
+            double localDd=100*(1-r.Close/rows.Skip(i-I("B14","LocalLookback")+1).Take(I("B14","LocalLookback")).Max(x=>x.Close));
+            var analogues=completedCorrections.Where(x=>x.End>=i-I("B14", "AnalogueWindow")&&Math.Abs(x.Depth-localDd)<=P("B14", "DepthTolerance")).OrderBy(x=>Math.Abs(x.Depth-localDd)).ThenByDescending(x=>x.End).ToArray();
+            Set("B14",localDd>=P("B14", "MinimumDrawdown")&&analogues.Length>0?Clip((analogues[0].Breadth.Average()-r.B.Average())/P("B14", "BreadthScale")):0);
             Set("B15",0); // Injected by the Nasdaq Repair lifecycle adapter when that history is available.
             Set("B16",0); // Injected by the VXN lifecycle adapter when that event history is available.
-            if(localDd>=3&&(correctionLow<0||localDd>correctionDepth)){correctionLow=i;correctionDepth=localDd;}
-            if(correctionLow>=0&&r.Close>rows[correctionLow].Close*1.02){completedCorrections.Add((i,correctionDepth,(double[])rows[correctionLow].B.Clone()));correctionLow=-1;correctionDepth=0;}
-            Set("P01",Math.Clamp(r.Body/2,-1,1)); Yes("P02",green&&r.Low<p.Low&&range>0&&wick/range>=0.4); Set("P03",atrMedian>0?Clip(r.Atr/atrMedian-1):0);
+            if(localDd>=P("B14", "MinimumDrawdown")&&(correctionLow<0||localDd>correctionDepth)){correctionLow=i;correctionDepth=localDd;}
+            if(correctionLow>=0&&r.Close>rows[correctionLow].Close*P("B14", "CorrectionRecoveryFactor")){completedCorrections.Add((i,correctionDepth,(double[])rows[correctionLow].B.Clone()));correctionLow=-1;correctionDepth=0;}
+            Set("P01",Math.Clamp(r.Body/P("P01", "BodyScale"),-1,1)); Yes("P02",green&&r.Low<p.Low&&range>0&&wick/range>=P("P02", "WickFraction")); Set("P03",atrMedian>0?Clip(r.Atr/atrMedian-1):0);
             Yes("P04",r.Low>prev5.Max(x=>x.High));
-            int run=1;while(run<3&&Math.Sign(rows[i-run].Body)==Math.Sign(r.Body)&&r.Body!=0)run++;
-            Set("P05",run>=2?Math.Clamp(100*(r.Close/rows[i-run+1].Open-1)/3,-1,1):0);
-            Yes("P06",range>0&&Math.Abs(r.Close-r.Open)/range<=0.2&&wick/range>=0.4&&r.B[0]<20&&bd[0]>0);
-            Set("V01",Math.Tanh(r.Front/5)); Set("V02",r.Curve); Yes("V03",r.Front<0&&r.FarCurve>=-0.5);
+            int run=1;while(run<I("P05", "MaximumRun")&&Math.Sign(rows[i-run].Body)==Math.Sign(r.Body)&&r.Body!=0)run++;
+            Set("P05",run>=I("P05", "MinimumRun")?Math.Clamp(100*(r.Close/rows[i-run+1].Open-1)/P("P05", "ReturnScale"),-1,1):0);
+            Yes("P06",range>0&&Math.Abs(r.Close-r.Open)/range<=P("P06", "BodyFraction")&&wick/range>=P("P06", "WickFraction")&&r.B[0]<P("P06", "BreadthMaximum")&&bd[0]>0);
+            Set("V01",Math.Tanh(r.Front/P("V01", "SpreadScale"))); Set("V02",r.Curve); Yes("V03",r.Front<0&&r.FarCurve>=P("V03", "FarSpreadMinimum"));
             Yes("V04",!roll&&p.Front>=0&&r.Front<0); Yes("V05",!roll&&p.Front<=0&&r.Front>0);
-            Set("V06",Math.Clamp((r.Spot/r.F1-1)/0.2,-1,1)); Yes("V07",r.Dte<=3); Yes("V08",p.Spot>=30&&r.Spot<p.Spot);
-            Set("Z01",(r.ZwSignal+r.ZsSignal+r.Classic)/3); Set("Z02",r.Zw/30); Yes("Z03",r.Zw>0&&r.Zs>0); Yes("Z04",r.Zw>0&&falling>=2&&down.Any(x=>x)&&!order);
-            Yes("I01",r.Titanic==1&&p.Titanic==0); Yes("I02",r.Titanic==1&&r.TitanicRun>=7); if(p.Titanic==1&&r.Titanic==0)titanicEnd=i;
-            Yes("I03",r.Titanic==0&&titanicEnd>=0&&i-titanicEnd<=20);
+            Set("V06",Math.Clamp((r.Spot/r.F1-1)/P("V06", "SpotScale"),-1,1)); Yes("V07",r.Dte<=I("V07", "NearExpiryDays")); Yes("V08",p.Spot>=P("V08", "HighVix")&&r.Spot<p.Spot);
+            Set("Z01",(r.ZwSignal+r.ZsSignal+r.Classic)/3); Set("Z02",r.Zw/P("Z02", "DensityScale")); Yes("Z03",r.Zw>0&&r.Zs>0); Yes("Z04",r.Zw>0&&falling>=I("Z04", "FallingBreadths")&&down.Any(x=>x)&&!order);
+            Yes("I01",r.Titanic==1&&p.Titanic==0); Yes("I02",r.Titanic==1&&r.TitanicRun>=I("I02", "PersistentSessions")); if(p.Titanic==1&&r.Titanic==0)titanicEnd=i;
+            Yes("I03",r.Titanic==0&&titanicEnd>=0&&i-titanicEnd<=I("I03", "EndAge"));
             Yes("C01",(upper.Any(x=>x)||leave.Any(x=>x))&&order&&slopes.All(x=>x>0)&&r.Close>=r.E[0]);
-            Yes("C02",dd>=5&&green&&rising>=2&&lower.All(x=>x)); Yes("C03",(release.Any(x=>x)||p.Get("R03")>0)&&green&&rising>=2);
-            Yes("C04",prev5.Any(x=>x.Get("E01")>0&&x.Close<x.E[0])&&prev5.Append(r).All(x=>x.Close>=x.E[2])&&prev5.Append(r).Any(x=>x.Low<=x.E[2]*1.01)&&r.Close>p.Close&&r.R[0]>p.R[0]&&r.R[0]>-0.999);
-            int falling20=0;for(int k=i-1;k>=i-4&&rows[k].E[0]<rows[k-1].E[0];k--)falling20++;
+            Yes("C02",dd>=P("C02", "DrawdownMinimum")&&green&&rising>=I("C02", "RisingBreadths")&&lower.All(x=>x)); Yes("C03",(release.Any(x=>x)||p.Get("R03")>0)&&green&&rising>=I("C03", "RisingBreadths"));
+            Yes("C04",prev5.Any(x=>x.Get("E01")>0&&x.Close<x.E[0])&&prev5.Append(r).All(x=>x.Close>=x.E[2])&&prev5.Append(r).Any(x=>x.Low<=x.E[2]*P("C04", "Ema100TouchFactor"))&&r.Close>p.Close&&r.R[0]>p.R[0]&&r.R[0]>-P("MyRsi", "Saturation"));
+            int falling20=0;for(int k=i-1;k>=i-I("C05", "MaximumPriorDecline")&&rows[k].E[0]<rows[k-1].E[0];k--)falling20++;
             int episodeStart=i-falling20;
-            bool shallow=falling20>=1&&falling20<=3&&green&&p.Close<=p.Open&&p.Close<p.E[0]&&rows.Skip(episodeStart).Take(falling20+1).All(x=>x.Close>=x.E[1])&&rows[episodeStart-1].Get("T01")==1;
-            Yes("C05",shallow); Yes("C06",up[0]&&green&&prev10.Any(x=>x.Close<x.E[1])&&prev10.Append(r).All(x=>x.Close>=x.E[2])&&prev10.Append(r).Any(x=>x.Low<=x.E[2]*1.01));
-            bool pickup=r.Get("C05")>0||r.Get("C06")>0; Yes("C07",pickup&&lastPickup>=0&&i-lastPickup>=8&&i-lastPickup<=10); if(pickup)lastPickup=i;
-            Yes("C08",p.Get("T01")==1&&p.Close>p.E[0]&&leave.All(x=>x)&&down[0]&&red&&Math.Abs(r.Body)>2*bodyMedian);
+            bool shallow=falling20>=I("C05", "MinimumDecline")&&falling20<=I("C05", "MaximumDecline")&&green&&p.Close<=p.Open&&p.Close<p.E[0]&&rows.Skip(episodeStart).Take(falling20+1).All(x=>x.Close>=x.E[1])&&rows[episodeStart-1].Get("T01")==1;
+            Yes("C05",shallow); Yes("C06",up[0]&&green&&prev10.Any(x=>x.Close<x.E[1])&&prev10.Append(r).All(x=>x.Close>=x.E[2])&&prev10.Append(r).Any(x=>x.Low<=x.E[2]*P("C06", "Ema100TouchFactor")));
+            bool pickup=r.Get("C05")>0||r.Get("C06")>0; Yes("C07",pickup&&lastPickup>=0&&i-lastPickup>=I("C07", "MinimumGap")&&i-lastPickup<=I("C07", "MaximumGap")); if(pickup)lastPickup=i;
+            Yes("C08",p.Get("T01")==1&&p.Close>p.E[0]&&leave.All(x=>x)&&down[0]&&red&&Math.Abs(r.Body)>P("C08", "BodyMultiplier")*bodyMedian);
             Yes("C09",r.Close<r.E[0]&&r.Front>0&&r.Spot>p.Spot);
             Yes("C10",prev10.Any(x=>x.Get("C02")>0||x.Get("C03")>0)&&r.Close>p.Close&&r.Spot<p.Spot&&r.Front<0&&r.Front>p.Front&&!roll);
-            Yes("C11",r.Get("P04")>0&&up.Any(x=>x)&&rising>=3&&r.Get("V05")>0); Yes("C12",r.Get("B08")>0&&dd>=5&&lower.All(x=>x)&&r.Front<0);
-            bool repeat=release[0]&&lastRelease>=0&&i-lastRelease>=5&&i-lastRelease<=15&&rows.Skip(lastRelease+1).Take(i-lastRelease-1).Any(x=>x.R[0]<=-0.999);
+            Yes("C11",r.Get("P04")>0&&up.Any(x=>x)&&rising>=I("C11", "RisingBreadths")&&r.Get("V05")>0); Yes("C12",r.Get("B08")>0&&dd>=P("C12", "DrawdownMinimum")&&lower.All(x=>x)&&r.Front<0);
+            bool repeat=release[0]&&lastRelease>=0&&i-lastRelease>=I("U01", "MinimumGap")&&i-lastRelease<=I("U01", "MaximumGap")&&rows.Skip(lastRelease+1).Take(i-lastRelease-1).Any(x=>x.R[0]<=-P("MyRsi", "Saturation"));
             Yes("U01",repeat&&green&&r.Body>=bodyMedian);
             r.Details["U01.B200_delta_pp"]=repeat?r.B[2]-rows[lastRelease].B[2]:double.NaN; if(release[0])lastRelease=i;
-            Yes("U02",p.Get("T01")==1&&p.E.All(e=>p.Close>e)&&p.Front>0&&p.Zw==30&&r.Get("E03")>0&&r.Get("V04")>0);
+            Yes("U02",p.Get("T01")==1&&p.E.All(e=>p.Close>e)&&p.Front>0&&p.Zw==P("U02", "PriorZweigDensity")&&r.Get("E03")>0&&r.Get("V04")>0);
             Yes("U03",spxMonthlyExpirations.Contains(r.Date.Date));
             r.Details["ATRP1"]=r.Atr; r.Details["Drawdown252Pct"]=dd; r.Details["FrontSpreadPct"]=r.Front; r.Details["FrontRoll"]=Flag(roll);
             r.Details["EMA20GraceAge"]=break20<0?double.NaN:i-break20;
             r.Details["EMA20GraceCompleted"]=Flag(break20>=0&&i-break20>=3);
             r.Details["StableDays"]=stable; r.Details["FastZeroAge"]=lastFastZero<0?double.NaN:i-lastFastZero; r.Details["SlowZeroAge"]=lastSlowZero<0?double.NaN:i-lastSlowZero;
-            for(int k=0;k<4;k++){r.Details[$"Breadth{k}.close"]=r.B[k];r.Details[$"Breadth{k}.change_pp"]=bd[k];r.Details[$"EMA{new[]{20,50,100,200}[k]}.slope"]=slopes[k];}
+            for(int k=0;k<4;k++){r.Details[$"Breadth{k}.close"]=r.B[k];r.Details[$"Breadth{k}.change_pp"]=bd[k];r.Details[$"EMA{emaPeriods[k]}.slope"]=slopes[k];}
             foreach(var f in Features)
                 if(!r.Values.TryGetValue(f.Id,out double value)||!double.IsFinite(value)||value < -1.000001||value>1.000001)throw new InvalidOperationException("Invalid feature "+f.Id+" "+r.Date);
             r.FixedContribution=0;
             for(int k=0;k<Features.Length;k++)if(!SearchIndexSet.Contains(k))r.FixedContribution+=ResearchWeight(Features[k].Id)*r.Get(Features[k].Id);
             // Compute history states during warm-up, but do not trade them.
-            r.Ready=i>=252;
+            r.Ready=i>=warmup;
         }
     }
 
@@ -817,5 +825,55 @@ public static class BreezeEventModelNew
     {
         if(engine is not (0 or 1) || level<0 || level>100)throw new ArgumentException("Invalid engine/level");
         return engine==0 ? Contracts(percent,maximum) : percent>=level ? maximum : 0;
+    }
+}
+
+// Shared by the Wealth-Lab strategy, Breeze and linked calculation tests.
+internal static class EventCatalogParameters
+{
+    private static readonly Lazy<JsonElement> Root = new(() => Load("BreezeEventCatalog.json"));
+    private static readonly Lazy<JsonElement> Rules1 = new(() => Load("BreezeRules.json"));
+    private static readonly Lazy<JsonElement> Rules2 = new(() => Load("BreezeRules2.json"));
+    internal static JsonElement Scoring(string model) => Rules(model).GetProperty("scoring");
+    internal static JsonElement Rules(string model) => model == "Rules2" ? Rules2.Value : Rules1.Value;
+    internal static void ValidateOperationalWeights(string model)
+    {
+        foreach (var entry in Entries.EnumerateArray().Where(e => e.TryGetProperty("operational", out var flag) && flag.GetBoolean()))
+        {
+            string id = entry.GetProperty("id").GetString()!;
+            var weights = Rules(model).GetProperty("operational_events").GetProperty(id).GetProperty("weights");
+            foreach (string profile in new[] { "soft", "standard", "hard" })
+            {
+                double value = weights.GetProperty(profile).GetDouble();
+                if (!double.IsFinite(value) || (value != 0 && (model != "Rules1" || id != "B17")))
+                    throw new InvalidDataException($"{model}: no accepted nonzero scoring formula for operational event {id}.");
+            }
+        }
+    }
+    internal static JsonElement Calculations => Root.Value.GetProperty("calculations");
+    internal static JsonElement Entries => Root.Value.GetProperty("entries");
+    internal static JsonElement Notifications => Root.Value.GetProperty("notifications");
+    internal static JsonElement Section(string name) => Root.Value.GetProperty("calculations").GetProperty(name);
+    internal static JsonElement Entry(string id) => Root.Value.GetProperty("entries").EnumerateArray()
+        .Single(entry => entry.GetProperty("id").GetString() == id);
+    internal static int Int(string section, string name) => Section(section).GetProperty(name).GetInt32();
+    internal static double Number(string section, string name)
+    {
+        double value = Section(section).GetProperty(name).GetDouble();
+        if (!double.IsFinite(value)) throw new InvalidDataException($"Invalid parameter {section}.{name}");
+        return value;
+    }
+    internal static bool Bool(string section, string name) => Section(section).GetProperty(name).GetBoolean();
+    internal static int[] Ints(string section, string name) => Section(section).GetProperty(name).EnumerateArray().Select(x => x.GetInt32()).ToArray();
+
+    private static JsonElement Load(string fileName)
+    {
+        Assembly assembly = typeof(EventCatalogParameters).Assembly;
+        string path = Path.Combine(Path.GetDirectoryName(assembly.Location) ?? AppContext.BaseDirectory, fileName);
+        using Stream stream = File.Exists(path) ? File.OpenRead(path) :
+            assembly.GetManifestResourceStream(assembly.GetManifestResourceNames().SingleOrDefault(n => n.EndsWith(fileName, StringComparison.Ordinal))
+                ?? throw new FileNotFoundException(fileName, path)) ?? throw new InvalidDataException(fileName);
+        using JsonDocument document = JsonDocument.Parse(stream);
+        return document.RootElement.Clone();
     }
 }

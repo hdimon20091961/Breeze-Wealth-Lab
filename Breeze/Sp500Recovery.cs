@@ -1,21 +1,36 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 namespace BreezeVL;
 
 internal static class Sp500Recovery
 {
     internal const string Name = "S&P 500 Recovery";
-    internal const double Three = 4.5, Four = 6.25, Five = 5.0, Trail = 3.75, Target = 20;
+    internal static readonly double Three = Catalog.Number("Recovery", "Three");
+    internal static readonly double Four = Catalog.Number("Recovery", "Four");
+    internal static readonly double Five = Catalog.Number("Recovery", "Five");
+    internal static readonly double Trail = Catalog.Number("Recovery", "Trail");
+    internal static readonly double Target = Catalog.Number("Recovery", "Target");
+    internal static readonly double MinimumThreshold = Catalog.Number("Recovery", "MinimumThreshold");
+    internal static readonly double MaximumThreshold = Catalog.Number("Recovery", "MaximumThreshold");
+    internal static readonly double ThresholdStep = Catalog.Number("Recovery", "ThresholdStep");
+    private static readonly int FloorLookback = Catalog.Int("Recovery", "FloorLookback");
+    private static readonly int RsiWarmup = Catalog.Int("Recovery", "RsiWarmup");
+    private static readonly int RsiPrecision = Catalog.Int("Recovery", "RsiPrecision");
+    private static readonly int RegularHold = Catalog.Int("Recovery", "RegularHold");
+    private static readonly int ConfirmedHold = Catalog.Int("Recovery", "ConfirmedHold");
+    internal static readonly int FloorOutcomeSessions = Catalog.Int("Recovery", "FloorOutcomeSessions");
+    internal static readonly double RsiFloor = Catalog.Number("Recovery", "RsiFloor");
     internal sealed record Day(DateTime Date, double Gain3, double Gain4, double Gain5, double Rsi,
         bool Entry, bool Signal, bool Holding, int Stage, int Held, int Activation, DateTime? FloorDate,
         double EntryPrice, double FloorPrice, double Stop, double TakeProfit, string Status, string Event);
     internal static string Explanation(double three) =>
         "ИДЕЯ\nОтскок после выраженного снижения S&P 500. Модель выявляет признаки устойчивого восстановления и помогает отличить его от временного отскока (Dead Cat Bounce), после которого снижение возобновляется.\n" +
         "Трёхдневный сигнал. Три дня роста подряд от минимума цены закрытия относительно восьми торговых сессий, предшествовавших самому дню минимума. Рост от закрытия в день минимума до закрытия третьей сессии должен превысить " + Percent(three) + ".\n" +
-        "Четырёхдневный сигнал. Три растущих дня из четырёх, рост до цены закрытия более 6,25%, MyRSI на исходном дне = −1.\n" +
-        "Пятидневный сигнал. Четыре растущих дня из пяти, рост до цены закрытия более 5%, MyRSI на исходном дне = −1.\nВо всех трёх сигналах ни одна промежуточная цена закрытия, включая день сигнала, не может быть ниже цены закрытия исходного минимума. После сигнала отдельно исследуется сохранность этого минимума в следующие 25 сессий; это статистический критерий, а не условие покупки или дополнительный стоп.\n\n" +
+         $"Четырёхдневный сигнал. Три растущих дня из четырёх, рост до цены закрытия более {Percent(Four)}, MyRSI на исходном дне = {RsiFloor}.\n" +
+        $"Пятидневный сигнал. Четыре растущих дня из пяти, рост до цены закрытия более {Percent(Five)}, MyRSI на исходном дне = {RsiFloor}.\nВо всех трёх сигналах ни одна промежуточная цена закрытия, включая день сигнала, не может быть ниже цены закрытия исходного минимума. После сигнала отдельно исследуется сохранность этого минимума в следующие {FloorOutcomeSessions} сессий; это статистический критерий, а не условие покупки или дополнительный стоп.\n\n" +
         "СОПРОВОЖДЕНИЕ\nПокупка SPY на следующий торговый день по цене открытия рынка. Подтверждения определяются от одного и того же дна. Удержание позиции отсчитывается от первоначальной покупки. " +
-        "При подтверждении четырёхдневного сигнала удержание позиции производится 20 торговых сессий. В остальных случаях — 16. " +
+        $"При подтверждении четырёхдневного сигнала удержание позиции производится {ConfirmedHold} торговых сессий. В остальных случаях — {RegularHold}. " +
         "По истечении соответствующего срока удержания позиции проверяем уровень люстры. Если уровень люстры меньше или равен цене входа либо цена закрытия меньше или равна уровню люстры, закрываем позицию на следующем открытии рынка. " +
-        "Иначе активируем люстру 3,75% от максимального High с момента покупки и устанавливаем Take Profit 20% от цены входа.";
+        $"Иначе активируем люстру {Percent(Trail)} от максимального High с момента покупки и устанавливаем Take Profit {Percent(Target)} от цены входа.";
 
     internal static string SignalName(int days) => days switch
     {
@@ -27,17 +42,8 @@ internal static class Sp500Recovery
 
     // Independent SPX study, 5,031 daily sessions. Threshold rows are cumulative.
     private static readonly (double Threshold, int Total, int Down, int WithoutCrisis, int DownWithoutCrisis)[] FourthDayStudy =
-    [
-        (4.00, 22, 11, 19, 11),
-        (4.25, 16, 7, 13, 7),
-        (4.50, 14, 6, 11, 6),
-        (4.75, 12, 5, 9, 5),
-        (5.00, 10, 5, 7, 5),
-        (5.25, 9, 5, 6, 5),
-        (5.50, 7, 4, 4, 4),
-        (5.75, 7, 4, 4, 4),
-        (6.00, 6, 3, 3, 3)
-    ];
+        Catalog.Section("Recovery").GetProperty("FourthDayStudy").EnumerateArray()
+            .Select(row => (row[0].GetDouble(), row[1].GetInt32(), row[2].GetInt32(), row[3].GetInt32(), row[4].GetInt32())).ToArray();
 
     private static string FourthDayComment(double gain, double dailyReturn, bool floorBroken)
     {
@@ -61,9 +67,10 @@ internal static class Sp500Recovery
     internal sealed record Trade(DateTime Entry, DateTime Exit, DateTime Floor, int FirstSignal, bool Confirm4, bool Confirm5, double Return);
     internal sealed record FloorOutcome(DateTime Signal, int Days, bool Survived);
 
-    internal static IReadOnlyDictionary<DateTime, Day> Build(PriceSeries? series, double three = Three,
+    internal static IReadOnlyDictionary<DateTime, Day> Build(PriceSeries? series, double? threeThreshold = null,
         PriceSeries? tradeSeries = null, List<Trade>? trades = null, List<FloorOutcome>? outcomes = null)
     {
+        double three = threeThreshold ?? Three;
         if (series is null) return new Dictionary<DateTime, Day>();
         var p = series.Points.OrderBy(x => x.Date).ToArray();
         int n = p.Length;
@@ -88,8 +95,8 @@ internal static class Sp500Recovery
         bool Bounce(int i, int days, double threshold, bool useRsi, bool high)
         {
             int floor = i - days;
-            if (floor < (useRsi ? 10 : 8) || !(Gain(i, days, high) > threshold)) return false;
-            if (useRsi ? Math.Round(rsi[floor], 3) != -1 : close.Skip(floor - 8).Take(8).Any(x => x < close[floor])) return false;
+            if (floor < (useRsi ? RsiWarmup : FloorLookback) || !(Gain(i, days, high) > threshold)) return false;
+            if (useRsi ? Math.Round(rsi[floor], RsiPrecision) != RsiFloor : close.Skip(floor - FloorLookback).Take(FloorLookback).Any(x => x < close[floor])) return false;
             int rising = 0;
             for (int j = floor + 1; j <= i; j++)
             {
@@ -108,8 +115,8 @@ internal static class Sp500Recovery
             if (floor >= 0 && accepted.Add(floor))
             {
                 signals[i] = floor;
-                if (i + 25 < n)
-                    outcomes?.Add(new FloorOutcome(p[i].Date.Date, i - floor, close.Skip(i + 1).Take(25).All(x => x >= close[floor])));
+                if (i + FloorOutcomeSessions < n)
+                    outcomes?.Add(new FloorOutcome(p[i].Date.Date, i - floor, close.Skip(i + 1).Take(FloorOutcomeSessions).All(x => x >= close[floor])));
             }
         }
         int origin = -1, entry = -1, pending = -1;
@@ -133,7 +140,7 @@ internal static class Sp500Recovery
             PricePoint? execution = TradePrice(i);
             if (entry >= 0 && !bought && execution is not null)
             {
-                double target = entryPrice * 1.2;
+                double target = entryPrice * (1 + Target / 100);
                 string reason = "";
                 double fill = double.NaN;
                 if (marketExit) { reason = "адаптивный выход"; fill = execution.Open; }
@@ -163,7 +170,7 @@ internal static class Sp500Recovery
                 bool c4 = age >= 4 && four[origin + 4];
                 bool c5 = age >= 5 && five[origin + 5];
                 stage = c4 ? 4 : c5 ? 5 : 3;
-                activation = c4 ? 20 : 16;
+                activation = c4 ? ConfirmedHold : RegularHold;
                 held = i - entry + 1;
                 floorDate = p[origin].Date; floorPrice = close[origin];
                 status = "Позиция открыта. ";
@@ -182,7 +189,7 @@ internal static class Sp500Recovery
                         status += $"{SignalName(age)} не подтверждён. Рост до цены закрытия составил {Percent(gain)}; требовалось более {Percent(threshold)}.";
                         if (!(gain > threshold)) status += " Порог роста не достигнут.";
                         if (rising < age - 1) status += $" Растущих дней {rising}, требовалось не менее {age - 1}.";
-                        if (Math.Round(rsi[origin], 3) != -1) status += $" MyRSI в день минимума {rsi[origin]:F3}, требовалось −1.";
+                        if (Math.Round(rsi[origin], RsiPrecision) != RsiFloor) status += $" MyRSI в день минимума {rsi[origin]:F3}, требовалось −1.";
                         if (close.Skip(origin + 1).Take(age).Any(x => x < close[origin]))
                             status += " Цена закрытия опустилась ниже исходного минимума.";
                         status += $" Продолжаем удержание по модели {stage}-дневного сигнала. ";
@@ -200,7 +207,7 @@ internal static class Sp500Recovery
                 }
                 else if (held >= activation)
                 {
-                    nextStop = stop = calculated; tp = entryPrice * 1.2;
+                    nextStop = stop = calculated; tp = entryPrice * (1 + Target / 100);
                     if (held == activation)
                         events.Add($"После {activation} сессий — переход на люстру {stop:F2} и Take Profit {tp:F2} со следующей сессии.");
                     status += $" Люстра {stop:F2}; Take Profit {tp:F2} со следующей сессии.";
@@ -230,15 +237,16 @@ internal static class Sp500Recovery
         var result = new double[close.Length];
         if (close.Length < 2) return result;
         filtered[0] = close[0]; filtered[1] = close[1];
-        double a = Math.Exp(-Math.Sqrt(2) * Math.PI / 8);
-        double a1 = -2 * a * Math.Cos(Math.Sqrt(2) * Math.PI / 8), a2 = a * a, b0 = (1 + a1 + a2) / 2;
+        double a = Math.Exp(-Math.Sqrt(2) * Math.PI / Catalog.Int("MyRsi", "MyRsiSmoothPeriod"));
+        double a1 = -2 * a * Math.Cos(Math.Sqrt(2) * Math.PI / Catalog.Int("MyRsi", "MyRsiSmoothPeriod")), a2 = a * a, b0 = (1 + a1 + a2) / 2;
         for (int i = 2; i < close.Length; i++)
             filtered[i] = b0 * (close[i] + close[i - 1]) - a1 * filtered[i - 1] - a2 * filtered[i - 2];
-        double peak = 0.0000001, decay = Math.Pow(0.5, 1.0 / 77);
-        for (int i = 10; i < close.Length; i++)
+        double peak = 0.0000001, decay = Math.Pow(0.5, 1.0 / Catalog.Int("MyRsi", "AgcHalfLife"));
+        int period = Catalog.Int("MyRsi", "FastMyRsiPeriod");
+        for (int i = period; i < close.Length; i++)
         {
             double up = 0, down = 0;
-            for (int j = 0; j < 10; j++)
+            for (int j = 0; j < period; j++)
             {
                 double diff = filtered[i - j] - filtered[i - j - 1];
                 if (diff > 0) up += diff; else down -= diff;
