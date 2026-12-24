@@ -23630,7 +23630,7 @@
       "accepted_selected": false,
       "accepted_nonzero": false,
       "status": "operational_no_score",
-      "definition": "Трёх-, четырёх- и пятидневные сигналы восстановления; удержание, люстра и Take Profit.",
+      "definition": "Трёх- и четырёхдневные сигналы восстановления; пятидневный сигнал только при отсутствии обоих предыдущих сигналов от того же минимума; удержание, люстра и Take Profit.",
       "references": [],
       "accepted_membership": {},
       "research_record": {},

@@ -47,7 +47,8 @@ internal sealed record TradingEnsembleSeries(
     DateTime? ValidFromDate = null,
     double Last125BenchmarkPercent = double.NaN,
     IReadOnlyDictionary<int, double>? BenchmarkPercentByLookback = null,
-    IReadOnlyList<TradingModelComposition>? ModelComposition = null);
+    IReadOnlyList<TradingModelComposition>? ModelComposition = null,
+    DateTime? NextSessionDate = null);
 
 internal sealed record TradingPackageStatus(
     string PackageName,

@@ -26,7 +26,7 @@ internal static class Sp500Recovery
         "ИДЕЯ\nОтскок после выраженного снижения S&P 500. Модель выявляет признаки устойчивого восстановления и помогает отличить его от временного отскока (Dead Cat Bounce), после которого снижение возобновляется.\n" +
         "Трёхдневный сигнал. Три дня роста подряд от минимума цены закрытия относительно восьми торговых сессий, предшествовавших самому дню минимума. Рост от закрытия в день минимума до закрытия третьей сессии должен превысить " + Percent(three) + ".\n" +
          $"Четырёхдневный сигнал. Три растущих дня из четырёх, рост до цены закрытия более {Percent(Four)}, MyRSI на исходном дне = {RsiFloor}.\n" +
-        $"Пятидневный сигнал. Четыре растущих дня из пяти, рост до цены закрытия более {Percent(Five)}, MyRSI на исходном дне = {RsiFloor}.\nВо всех трёх сигналах ни одна промежуточная цена закрытия, включая день сигнала, не может быть ниже цены закрытия исходного минимума. После сигнала отдельно исследуется сохранность этого минимума в следующие {FloorOutcomeSessions} сессий; это статистический критерий, а не условие покупки или дополнительный стоп.\n\n" +
+        $"Пятидневный сигнал. Четыре растущих дня из пяти, рост до цены закрытия более {Percent(Five)}, MyRSI на исходном дне = {RsiFloor}. Возникает только при отсутствии трёхдневного и четырёхдневного сигналов от того же минимума.\nВо всех трёх сигналах ни одна промежуточная цена закрытия, включая день сигнала, не может быть ниже цены закрытия исходного минимума. После сигнала отдельно исследуется сохранность этого минимума в следующие {FloorOutcomeSessions} сессий; это статистический критерий, а не условие покупки или дополнительный стоп.\n\n" +
         "СОПРОВОЖДЕНИЕ\nПокупка SPY на следующий торговый день по цене открытия рынка. Подтверждения определяются от одного и того же дна. Удержание позиции отсчитывается от первоначальной покупки. " +
         $"При подтверждении четырёхдневного сигнала удержание позиции производится {ConfirmedHold} торговых сессий. В остальных случаях — {RegularHold}. " +
         "По истечении соответствующего срока удержания позиции проверяем уровень люстры. Если уровень люстры меньше или равен цене входа либо цена закрытия меньше или равна уровню люстры, закрываем позицию на следующем открытии рынка. " +
@@ -64,7 +64,7 @@ internal static class Sp500Recovery
 
     internal static string Percent(double value) => value.ToString("F2", System.Globalization.CultureInfo.GetCultureInfo("ru-RU")) + "%";
 
-    internal sealed record Trade(DateTime Entry, DateTime Exit, DateTime Floor, int FirstSignal, bool Confirm4, bool Confirm5, double Return);
+    internal sealed record Trade(DateTime Entry, DateTime Exit, DateTime Floor, int FirstSignal, bool Confirm4, double Return);
     internal sealed record FloorOutcome(DateTime Signal, int Days, bool Survived);
 
     internal static IReadOnlyDictionary<DateTime, Day> Build(PriceSeries? series, double? threeThreshold = null,
@@ -81,7 +81,6 @@ internal static class Sp500Recovery
         var accepted = new HashSet<int>();
         var signals = Enumerable.Repeat(-1, n).ToArray();
         var four = new bool[n];
-        var five = new bool[n];
         var output = new Dictionary<DateTime, Day>();
         double Gain(int i, int days, bool high)
         {
@@ -108,10 +107,9 @@ internal static class Sp500Recovery
         for (int i = 3; i < n; i++)
         {
             four[i] = Bounce(i, 4, Four, true, false);
-            five[i] = Bounce(i, 5, Five, true, false);
             int floor = Bounce(i, 3, three, false, false) && !accepted.Contains(i - 3) ? i - 3 :
                 four[i] && !accepted.Contains(i - 4) ? i - 4 :
-                five[i] && !accepted.Contains(i - 5) ? i - 5 : -1;
+                !accepted.Contains(i - 5) && Bounce(i, 5, Five, true, false) ? i - 5 : -1;
             if (floor >= 0 && accepted.Add(floor))
             {
                 signals[i] = floor;
@@ -154,7 +152,7 @@ internal static class Sp500Recovery
                 if (double.IsFinite(fill))
                 {
                     trades?.Add(new Trade(p[entry].Date.Date, p[i].Date.Date, p[origin].Date.Date, entry - 1 - origin,
-                        origin + 4 < i && four[origin + 4], origin + 5 < i && five[origin + 5], 100 * (fill / entryPrice - 1)));
+                        origin + 4 < i && four[origin + 4], 100 * (fill / entryPrice - 1)));
                     events.Add($"Закрытие позиции ({reason}). Результат {Percent(100 * (fill / entryPrice - 1))}.");
                     status = events[^1];
                     entry = origin = -1; marketExit = false; nextStop = double.NaN;
@@ -167,23 +165,22 @@ internal static class Sp500Recovery
             if (holding && execution is not null)
             {
                 int age = i - origin;
-                bool c4 = age >= 4 && four[origin + 4];
-                bool c5 = age >= 5 && five[origin + 5];
-                stage = c4 ? 4 : c5 ? 5 : 3;
+                int firstSignal = entry - 1 - origin;
+                bool c4 = firstSignal <= 4 && age >= 4 && four[origin + 4];
+                stage = c4 ? 4 : firstSignal;
                 activation = c4 ? ConfirmedHold : RegularHold;
                 held = i - entry + 1;
                 floorDate = p[origin].Date; floorPrice = close[origin];
                 status = "Позиция открыта. ";
-                if (age == 4 || age == 5)
+                if (age == 4 && firstSignal == 3)
                 {
-                    bool confirmed = age == 4 ? c4 : c5;
-                    if (confirmed)
-                        events.Add($"{SignalName(age)} подтверждён. Рост до цены закрытия составил {Percent(Gain(i, age, false))}, превысив порог срабатывания {Percent(age == 4 ? Four : Five)}. MyRSI в день минимума −1. Удержание {activation} сессий от покупки.");
-                    if (confirmed)
+                    if (c4)
+                        events.Add($"{SignalName(age)} подтверждён. Рост до цены закрытия составил {Percent(Gain(i, age, false))}, превысив порог срабатывания {Percent(Four)}. MyRSI в день минимума −1. Удержание {activation} сессий от покупки.");
+                    if (c4)
                         status += $"{SignalName(age)} подтверждён. ";
                     else
                     {
-                        double threshold = age == 4 ? Four : Five;
+                        double threshold = Four;
                         double gain = Gain(i, age, false);
                         int rising = Enumerable.Range(origin + 1, age).Count(j => close[j] > close[j - 1]);
                         status += $"{SignalName(age)} не подтверждён. Рост до цены закрытия составил {Percent(gain)}; требовалось более {Percent(threshold)}.";
@@ -194,7 +191,7 @@ internal static class Sp500Recovery
                             status += " Цена закрытия опустилась ниже исходного минимума.";
                         status += $" Продолжаем удержание по модели {stage}-дневного сигнала. ";
                     }
-                    if (age == 4 && entry - 1 - origin == 3 && close[i] < close[i - 1])
+                    if (close[i] < close[i - 1])
                         events.Add(FourthDayComment(Gain(i - 1, 3, false), 100.0 * (close[i] / close[i - 1] - 1), close[i] < close[origin]));
                 }
                 highest = Math.Max(highest, execution.High);

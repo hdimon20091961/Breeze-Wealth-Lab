@@ -309,7 +309,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
                     scenarioDeciles[scenario] = decileValues;
                 }
                 bool next = origin == bars.Count - 1;
-                DateTime date = next ? NextTradingDate(bars.DateTimes[origin].Date) : bars.DateTimes[origin + 1].Date;
+                DateTime date = next ? bars.GetNextTradingDate(origin).Date : bars.DateTimes[origin + 1].Date;
                 forecasts.Add(new TradingForecastPoint(date, scenarios, next, scenarioDeciles));
             }
         IReadOnlyDictionary<int, int> architectureCounts = models
@@ -329,7 +329,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
             CalculateBenchmarkPercentByLookback(bars, models);
         return new TradingEnsembleSeries(packageName, points, forecasts, models.Count, warning,
             architectureCounts, bars.DateTimes[validFromIndex].Date, last125BenchmarkPercent,
-            benchmarkPercentByLookback, modelComposition);
+            benchmarkPercentByLookback, modelComposition, bars.GetNextTradingDate(bars.Count - 1).Date);
     }
 
     private static IReadOnlyDictionary<int, double> CalculateBenchmarkPercentByLookback(
@@ -499,7 +499,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
 
         DateTime futureDate = lastRealBar + 1 < bars.Count
             ? bars.DateTimes[lastRealBar + 1]
-            : NextTradingDate(bars.DateTimes[lastRealBar].Date);
+            : bars.GetNextTradingDate(lastRealBar).Date;
         double price = bars.Close[lastRealBar] * priceFactor;
         synthetic.Add(futureDate, price, price, price, price, bars.Volume[lastRealBar]);
         int futureBar = synthetic.Count - 1;
@@ -554,14 +554,6 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
         return (levels & 1) == 0
             ? (bin < half ? bin - half : bin - half + 1) / (double)half
             : (bin - half) / (double)half;
-    }
-
-    private static DateTime NextTradingDate(DateTime date)
-    {
-        DateTime next = date.AddDays(1);
-        while (next.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
-            next = next.AddDays(1);
-        return next;
     }
 
     private TimeSeries BuildJocker(BarHistory bars, ModelParameters p)

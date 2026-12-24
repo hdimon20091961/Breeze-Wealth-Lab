@@ -273,8 +273,14 @@ internal static class BreadthCalculator
             }
 
             var prefix = new double[bars.Count + 1];
+            var invalidCloses = new int[bars.Count + 1];
             for (int index = 0; index < bars.Count; index++)
-                prefix[index + 1] = prefix[index] + bars.Close[index];
+            {
+                double close = bars.Close[index];
+                bool finite = double.IsFinite(close);
+                prefix[index + 1] = prefix[index] + (finite ? close : 0.0);
+                invalidCloses[index + 1] = invalidCloses[index] + (finite ? 0 : 1);
+            }
             bool[] historicallyActive = BuildHistoricallyActiveMask(bars);
 
             foreach (int period in periods)
@@ -287,7 +293,13 @@ internal static class BreadthCalculator
                     if (date < startDate || date > endDate || !historicallyActive[index])
                         continue;
 
-                    double sma = (prefix[index + 1] - prefix[index + 1 - period]) / period;
+                    int windowStart = index + 1 - period;
+                    if (invalidCloses[index + 1] != invalidCloses[windowStart] ||
+                        !double.IsFinite(bars.Open[index]) || !double.IsFinite(bars.High[index]) ||
+                        !double.IsFinite(bars.Low[index]))
+                        continue;
+
+                    double sma = (prefix[index + 1] - prefix[windowStart]) / period;
                     bool closeAbove = bars.Close[index] > sma;
                     bool openAbove = bars.Open[index] > sma;
                     bool highAbove = bars.High[index] > sma;

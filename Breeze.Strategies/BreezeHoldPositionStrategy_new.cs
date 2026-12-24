@@ -562,7 +562,11 @@ public static class BreezeEventModelNew
         var ti = Dated(Path.Combine(directory,"titanic_sentiment.csv"));
         var curves = Dated(curvePath);
         string oldPath = Path.Combine(directory,"hold_confidence.csv");
-        var old = File.Exists(oldPath) ? Dated(oldPath) : new Dictionary<DateTime,Dictionary<string,string>>();
+        var old = File.Exists(oldPath)
+            ? ReadCsv(oldPath).Where(row => !(string.IsNullOrEmpty(row["Date"]) &&
+                row.TryGetValue("DataState", out string? state) && state == "Unavailable" &&
+                row.TryGetValue("ScoreKnown", out string? known) && known == "0")).ToDictionary(Date)
+            : new Dictionary<DateTime, Dictionary<string, string>>();
         var rows = new List<Row>();
         foreach (var entry in spy.OrderBy(x => x.Key))
         {

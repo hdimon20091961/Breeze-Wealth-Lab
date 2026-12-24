@@ -254,9 +254,8 @@ public partial class BreezeWindow
             ]),
             ("Развитие сигналов · вся доступная история", ["Сигнал / подтверждение", "Порог\nроста", "Прибыльных\nсделок", "Средний\nприрост"],
             [
-                Stage("3 дня без подтверждения", three, stage3.Where(t => !t.Confirm4 && !t.Confirm5)),
+                Stage("3 дня без подтверждения на 4-й день", three, stage3.Where(t => !t.Confirm4)),
                 Stage("3 дня + подтверждение на 4-й день", three + $"\nClose > {Sp500Recovery.Percent(Sp500Recovery.Four)}", stage3.Where(t => t.Confirm4)),
-                Stage("3 дня + подтверждение только на 5-й день", three + $"\nClose > {Sp500Recovery.Percent(Sp500Recovery.Five)}", stage3.Where(t => !t.Confirm4 && t.Confirm5)),
                 Stage("Первый сигнал на 4-й день", $"Close > {Sp500Recovery.Percent(Sp500Recovery.Four)}", trades.Where(t => t.FirstSignal == 4)),
                 Stage("Первый сигнал на 5-й день", $"Close > {Sp500Recovery.Percent(Sp500Recovery.Five)}", trades.Where(t => t.FirstSignal == 5))
             ]),

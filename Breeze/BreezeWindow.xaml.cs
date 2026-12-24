@@ -3368,6 +3368,8 @@ public partial class BreezeWindow : ChildWindow
             return forecastDate.Value;
         if (endIndex + 1 < prices.Count && prices[endIndex + 1].Date.Date > lastDate.Date)
             return prices[endIndex + 1].Date.Date;
+        if (series.NextSessionDate is DateTime nextSession && nextSession > lastDate.Date)
+            return nextSession;
         DateTime next = lastDate.Date.AddDays(1);
         while (next.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
             next = next.AddDays(1);
