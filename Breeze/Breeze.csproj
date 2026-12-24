@@ -5,11 +5,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Platforms>AnyCPU;x64</Platforms>
+    <!-- Wealth-Lab is x64. Keep the command-line default aligned with the
+         only artifact that the deployment scripts are allowed to install. -->
+    <Platform>x64</Platform>
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>Breeze</AssemblyName>
     <RootNamespace>BreezeVL</RootNamespace>
-    <Version>0.11.33</Version>
-    <DefineConstants>$(DefineConstants);EVENT_MODEL_TEST;RULES2_ENGINE_ONLY</DefineConstants>
+    <Version>0.14.5</Version>
+    <DefineConstants>$(DefineConstants);EVENT_MODEL_TEST</DefineConstants>
     <WealthLabInstallDir Condition="'$(WealthLabInstallDir)' == ''">C:\Program Files\Quantacula, LLC\WealthLab 8</WealthLabInstallDir>
   </PropertyGroup>
 
@@ -53,15 +56,18 @@
                       CopyToOutputDirectory="PreserveNewest"
                       CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="BreezeRules.json" />
+    <EmbeddedResource Include="BreezeRules2.json" />
     <EmbeddedResource Include="BreezeEventCatalog.json" />
     <None Update="BreezeEventCatalog.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="BreezeRules.json"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
+    <None Update="BreezeRules2.json"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
     <!-- The DLL and the standalone Wealth-Lab strategy compile the same
-         75-event model. EVENT_MODEL_TEST excludes only the strategy shell. -->
+         77-event model. EVENT_MODEL_TEST excludes only the strategy shell. -->
     <Compile Include="../Breeze.Strategies/BreezeHoldPositionStrategy_new.cs"
              Link="Research/BreezeHoldPositionEventModel.cs" />
-    <Compile Include="../Rules2ResearchStrategy.cs" Link="Research/Rules2Engine.cs" />
   </ItemGroup>
 </Project>

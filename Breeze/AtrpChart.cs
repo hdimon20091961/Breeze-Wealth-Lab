@@ -61,6 +61,8 @@ internal sealed class AtrpChart : Border
 
     public void SetViewport(DateTime start, DateTime end)
     {
+        if (_viewportStart == start && _viewportEnd == end)
+            return;
         _viewportStart = start;
         _viewportEnd = end;
         if (IsVisible)

@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -21,7 +22,14 @@ namespace BreezeVL;
 // The formulas and JBIN reader mirror "GPU проторговка"; no derived CSV is created.
 internal sealed class TradingEnsembleInference : UserStrategyBase
 {
-    private const int PerformanceLookbackBars = 125;
+    private static readonly int PerformanceLookbackBars = Catalog.Int("TradingEnsemble", "PerformanceLookbackBars");
+    private static readonly int WarmupBars = Catalog.Int("TradingEnsemble", "WarmupBars");
+    private static readonly System.Text.Json.JsonElement TransformConfig = Catalog.Section("TradingEnsemble");
+    private static double Transform(string name) => TransformConfig.GetProperty(name).GetDouble();
+    private static int TransformPeriod(string name) => TransformConfig.GetProperty(name).GetInt32();
+    private static readonly (DateTime Start, DateTime End)[] TrainingWindows = TransformConfig.GetProperty("TrainingWindows")
+        .EnumerateArray().Select(window => (window[0].GetDateTime(), window[1].GetDateTime())).ToArray();
+    private static bool IsTrainingDate(DateTime date) => TrainingWindows.Any(window => date >= window.Start && date <= window.End);
 
     private static readonly string[] FeatureNames =
     [
@@ -136,8 +144,9 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
                 double[,]? modelForecastCounts = CreateForecastCountsLike(forecastCounts);
                 double[] forecast = RunModel(modelFile, bars.Count, features, parameters, forecastFeatures,
                     firstForecastOrigin, modelForecastCounts, cancellationToken);
-                models.Add(new ModelForecast(Path.GetFileName(modelFile), ParseBench(Path.GetFileName(modelFile)),
-                    parameters.NetworkType, features.StartIndex, forecast));
+                models.Add(CreateModelForecast(
+                    Path.GetFileName(modelFile), parameters.NetworkType, features.StartIndex, forecast,
+                    modelForecastCounts));
                 MergeForecastCounts(forecastCounts, modelForecastCounts);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -147,7 +156,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
             throw new InvalidOperationException($"В {packageName} нет комплектных моделей метода {method}." +
                 (failures.Count > 0 ? $" Первая ошибка: {failures[0]}" : string.Empty));
 
-        return BuildSeries(bars, packageName, models, forecastCounts, firstForecastOrigin, FailureSummary(failures), legacyFeatures);
+        return BuildSeries(bars, packageName, models, forecastCounts, firstForecastOrigin, FailureSummary(failures));
     }
 
     private TradingEnsembleSeries CalculateTorchPackage(
@@ -181,8 +190,8 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
                 double[,]? modelForecastCounts = CreateForecastCountsLike(forecastCounts);
                 double[] values = RunTorchModel(modelFile, bars.Count, features, parameters,
                     forecastFeatures, firstForecastOrigin, modelForecastCounts, cancellationToken);
-                models.Add(new ModelForecast(Path.GetFileName(modelFile), ParseBench(Path.GetFileName(modelFile)),
-                    1, features.StartIndex, values));
+                models.Add(CreateModelForecast(
+                    Path.GetFileName(modelFile), 1, features.StartIndex, values, modelForecastCounts));
                 MergeForecastCounts(forecastCounts, modelForecastCounts);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -191,7 +200,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
         if (models.Count == 0)
             throw new InvalidOperationException($"В {packageName} нет комплектных PT-моделей метода {method}." +
                 (failures.Count > 0 ? $" Первая ошибка: {failures[0]}" : string.Empty));
-        return BuildSeries(bars, packageName, models, forecastCounts, firstForecastOrigin, FailureSummary(failures), true);
+        return BuildSeries(bars, packageName, models, forecastCounts, firstForecastOrigin, FailureSummary(failures));
     }
 
     private TradingEnsembleSeries CalculateEncogPackage(
@@ -225,8 +234,9 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
                 double[,]? modelForecastCounts = CreateForecastCountsLike(forecastCounts);
                 double[] values = RunEncogModel(modelFile, bars.Count, features, parameters,
                     forecastFeatures, firstForecastOrigin, modelForecastCounts, cancellationToken);
-                models.Add(new ModelForecast(Path.GetFileName(iniFile), ParseBench(Path.GetFileName(iniFile)),
-                    parameters.NetworkType, features.StartIndex, values));
+                models.Add(CreateModelForecast(
+                    Path.GetFileName(iniFile), parameters.NetworkType, features.StartIndex, values,
+                    modelForecastCounts));
                 MergeForecastCounts(forecastCounts, modelForecastCounts);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -235,24 +245,25 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
         if (models.Count == 0)
             throw new InvalidOperationException($"В {packageName} нет комплектных EG/INI-моделей метода {method}." +
                 (failures.Count > 0 ? $" Первая ошибка: {failures[0]}" : string.Empty));
-        return BuildSeries(bars, packageName, models, forecastCounts, firstForecastOrigin, FailureSummary(failures), true);
+        return BuildSeries(bars, packageName, models, forecastCounts, firstForecastOrigin, FailureSummary(failures));
     }
 
     private static TradingEnsembleSeries BuildSeries(
         BarHistory bars, string packageName, IReadOnlyList<ModelForecast> models,
-        double[,]? forecastCounts, int firstForecastOrigin, string warning, bool legacyOrder = false)
+        double[,]? forecastCounts, int firstForecastOrigin, string warning)
     {
         double[] ensemble = new double[bars.Count];
         foreach (ModelForecast model in models)
             for (int bar = 0; bar < bars.Count; bar++) ensemble[bar] += model.Values[bar];
-        List<ModelForecast> sorted = models.ToList();
-        if (legacyOrder)
-            // The source strategy uses List.Sort on Bench alone, including ties.
-            // A filename tie-break changes decile membership and actual trades.
-            sorted.Sort((a, b) => a.Bench.CompareTo(b.Bench));
-        else
-            sorted = sorted.OrderBy(model => model.Bench)
-                .ThenBy(model => model.FileName, StringComparer.OrdinalIgnoreCase).ToList();
+        // Canonical model ranking shared with the generator and the Wealth-Lab
+        // trading strategy.  The first group is the strongest decile.
+        List<ModelForecast> sorted = models
+            .OrderByDescending(model => model.Bench)
+            .ThenBy(model => model.Penalty)
+            .ThenBy(model => model.Deals)
+            .ThenByDescending(model => model.Test)
+            .ThenBy(model => model.FileName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
         var deciles = Enumerable.Range(0, 10).Select(_ => new double[bars.Count]).ToArray();
         var counts = new int[10];
         for (int modelIndex = 0; modelIndex < sorted.Count; modelIndex++)
@@ -276,23 +287,49 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
             {
                 int row = origin - firstForecastOrigin;
                 var scenarios = new double[5];
+                var scenarioDeciles = new IReadOnlyList<double>[5];
                 for (int scenario = 0; scenario < scenarios.Length; scenario++)
+                {
                     scenarios[scenario] = 100.0 * forecastCounts[row, scenario] / models.Count;
+                    var sums = new double[10];
+                    for (int modelIndex = 0; modelIndex < sorted.Count; modelIndex++)
+                    {
+                        double[,]? modelScenarios = sorted[modelIndex].ScenarioValues;
+                        if (modelScenarios is null || row >= modelScenarios.GetLength(0) ||
+                            scenario >= modelScenarios.GetLength(1))
+                            continue;
+                        int group = Math.Min(9, (int)(modelIndex * 10.0 / sorted.Count));
+                        sums[group] += modelScenarios[row, scenario];
+                    }
+                    var decileValues = new double[10];
+                    for (int group = 0; group < decileValues.Length; group++)
+                        decileValues[group] = counts[group] == 0
+                            ? double.NaN
+                            : 100.0 * sums[group] / counts[group];
+                    scenarioDeciles[scenario] = decileValues;
+                }
                 bool next = origin == bars.Count - 1;
-                DateTime date = next ? NextTradingDate(bars.DateTimes[origin].Date) : bars.DateTimes[origin + 1].Date;
-                forecasts.Add(new TradingForecastPoint(date, scenarios, next));
+                DateTime date = next ? bars.GetNextTradingDate(origin).Date : bars.DateTimes[origin + 1].Date;
+                forecasts.Add(new TradingForecastPoint(date, scenarios, next, scenarioDeciles));
             }
         IReadOnlyDictionary<int, int> architectureCounts = models
             .GroupBy(model => model.NetworkType)
             .OrderBy(group => group.Key)
             .ToDictionary(group => group.Key, group => group.Count());
+        IReadOnlyList<TradingModelComposition> modelComposition = models
+            .GroupBy(model => (model.NetworkType, model.IndicatorCount))
+            .OrderBy(group => group.Key.NetworkType)
+            .ThenByDescending(group => group.Key.IndicatorCount)
+            .Select(group => new TradingModelComposition(
+                group.Key.NetworkType, group.Key.IndicatorCount, group.Count()))
+            .ToArray();
         int validFromIndex = Math.Clamp(models.Max(model => model.StartIndex), 0, bars.Count - 1);
         double last125BenchmarkPercent = CalculateLast125BenchmarkPercent(bars, models);
         IReadOnlyDictionary<int, double> benchmarkPercentByLookback =
             CalculateBenchmarkPercentByLookback(bars, models);
         return new TradingEnsembleSeries(packageName, points, forecasts, models.Count, warning,
             architectureCounts, bars.DateTimes[validFromIndex].Date, last125BenchmarkPercent,
-            benchmarkPercentByLookback);
+            benchmarkPercentByLookback, modelComposition, bars.GetNextTradingDate(bars.Count - 1).Date);
     }
 
     private static IReadOnlyDictionary<int, double> CalculateBenchmarkPercentByLookback(
@@ -377,21 +414,21 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
         BarHistory fear = GetHistory(bars, SentimentCalculator.CnnFearGreedSymbol);
         BarHistory risk = GetHistory(bars, SentimentCalculator.RiskMeasureSymbol);
         BarHistory panic = GetHistory(bars, SentimentCalculator.PanicEuphoriaSymbol);
-        map["model_cnn_fear_greed"] = (SMA.Series(fear.Close, 1) - 50) / 50;
-        map["risk_measure"] = (SMA.Series(risk.Close, 1) - 50) / 50;
-        map["model_panic_euphoria"] = SMA.Series(panic.Close, 1) - 0.5;
+        map["model_cnn_fear_greed"] = (SMA.Series(fear.Close, TransformPeriod("SentimentSmoothing")) - Transform("SentimentCenter")) / Transform("SentimentScale");
+        map["risk_measure"] = (SMA.Series(risk.Close, TransformPeriod("SentimentSmoothing")) - Transform("SentimentCenter")) / Transform("SentimentScale");
+        map["model_panic_euphoria"] = SMA.Series(panic.Close, TransformPeriod("SentimentSmoothing")) - Transform("PanicCenter");
 
         var myRsi = new MyRSI_rep(bars.Close, p.X4, p.X4Smooth); starts.Add(myRsi.FirstValidIndex); map["myRSI_rep"] = myRsi;
-        var trend = new TrendScore(bars); starts.Add(trend.FirstValidIndex); map["trendScore"] = trend * 0.1;
-        var aroonUp = new AroonUp(bars.Close, p.X6); starts.Add(aroonUp.FirstValidIndex); map["aroonUp"] = (-50 + aroonUp) / 50;
-        var aroonDown = new AroonDown(bars.Close, p.X6Down); starts.Add(aroonDown.FirstValidIndex); map["aroonDown"] = (-50 + aroonDown) / 50;
-        map["dIMinus"] = Agc((-30 + new DIMinus(bars, p.X7)) / 30);
-        map["dIPlus"] = Agc((-25 + new DIPlus(bars, p.X7Plus)) / 30);
-        var angle = new CorrelationAngle_rep(bars.Close, p.X8); starts.Add(angle.FirstValidIndex); map["correlationAngle_rep"] = angle / 180;
+        var trend = new TrendScore(bars); starts.Add(trend.FirstValidIndex); map["trendScore"] = trend * Transform("TrendScale");
+        var aroonUp = new AroonUp(bars.Close, p.X6); starts.Add(aroonUp.FirstValidIndex); map["aroonUp"] = (-Transform("AroonCenter") + aroonUp) / Transform("AroonScale");
+        var aroonDown = new AroonDown(bars.Close, p.X6Down); starts.Add(aroonDown.FirstValidIndex); map["aroonDown"] = (-Transform("AroonCenter") + aroonDown) / Transform("AroonScale");
+        map["dIMinus"] = Agc((-Transform("DiMinusCenter") + new DIMinus(bars, p.X7)) / Transform("DiScale"));
+        map["dIPlus"] = Agc((-Transform("DiPlusCenter") + new DIPlus(bars, p.X7Plus)) / Transform("DiScale"));
+        var angle = new CorrelationAngle_rep(bars.Close, p.X8); starts.Add(angle.FirstValidIndex); map["correlationAngle_rep"] = angle / Transform("AngleScale");
         var correlation = new CorrelationTrend(bars.Close, p.X9); starts.Add(correlation.FirstValidIndex); map["correlationTrend"] = Agc(correlation, correlation.FirstValidIndex);
-        var hurst = new EhlersInverseFisherTransform_gpt(new Hurst(bars.Close, p.X10), 3, 1); map["hurst"] = 7 * (hurst - 0.6);
-        var cmf = new EhlersInverseFisherTransform_gpt(new CMF(bars, p.X11), 3, 10); starts.Add(cmf.FirstValidIndex); map["cmf"] = cmf - 0.1;
-        var decibel = new EhlersInverseFisherTransform_gpt(new Decibel(bars.Close, p.X12), 8, 0.1); starts.Add(decibel.FirstValidIndex); map["decibel"] = decibel + 0.55;
+        var hurst = new EhlersInverseFisherTransform_gpt(new Hurst(bars.Close, p.X10), TransformPeriod("HurstFisherPeriod"), Transform("HurstFisherScale")); map["hurst"] = Transform("HurstScale") * (hurst - Transform("HurstCenter"));
+        var cmf = new EhlersInverseFisherTransform_gpt(new CMF(bars, p.X11), TransformPeriod("CmfFisherPeriod"), Transform("CmfFisherScale")); starts.Add(cmf.FirstValidIndex); map["cmf"] = cmf - Transform("CmfOffset");
+        var decibel = new EhlersInverseFisherTransform_gpt(new Decibel(bars.Close, p.X12), TransformPeriod("DecibelFisherPeriod"), Transform("DecibelFisherScale")); starts.Add(decibel.FirstValidIndex); map["decibel"] = decibel + Transform("DecibelOffset");
         map["jocker"] = BuildJocker(bars, p);
         map["marketBreadth"] = BuildMarketBreadth(bars, p);
 
@@ -401,7 +438,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
 
         ValidateLatestFeatures(bars, map);
 
-        cached = new FeatureSet(map, Math.Max(175, starts.DefaultIfEmpty(175).Max()));
+        cached = new FeatureSet(map, Math.Max(WarmupBars, starts.DefaultIfEmpty(WarmupBars).Max()));
         _featureCache[key] = cached;
         return cached;
     }
@@ -438,7 +475,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
 
         cached = new Dictionary<string, double>[bars.Count][];
         int firstOrigin = Math.Max(0, bars.Count - forecastDays - 1);
-        double[] factors = [0.98, 0.99, 1.00, 1.01, 1.02];
+        double[] factors = Catalog.Section("TradingEnsemble").GetProperty("ForecastFactors").EnumerateArray().Select(x => x.GetDouble()).ToArray();
         for (int origin = firstOrigin; origin < bars.Count; origin++)
         {
             cached[origin] = new Dictionary<string, double>[factors.Length];
@@ -462,7 +499,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
 
         DateTime futureDate = lastRealBar + 1 < bars.Count
             ? bars.DateTimes[lastRealBar + 1]
-            : NextTradingDate(bars.DateTimes[lastRealBar].Date);
+            : bars.GetNextTradingDate(lastRealBar).Date;
         double price = bars.Close[lastRealBar] * priceFactor;
         synthetic.Add(futureDate, price, price, price, price, bars.Volume[lastRealBar]);
         int futureBar = synthetic.Count - 1;
@@ -475,26 +512,26 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
 
         values["myRSI_rep"] = QuantizeForecastValue(
             new MyRSI_rep(synthetic.Close, p.X4, p.X4Smooth)[futureBar], p, futureDate);
-        values["trendScore"] = QuantizeForecastValue(new TrendScore(synthetic)[futureBar] * 0.1, p, futureDate);
+        values["trendScore"] = QuantizeForecastValue(new TrendScore(synthetic)[futureBar] * Transform("TrendScale"), p, futureDate);
         values["aroonUp"] = QuantizeForecastValue(
-            (-50.0 + new AroonUp(synthetic.Close, p.X6)[futureBar]) / 50.0, p, futureDate);
+            (-Transform("AroonCenter") + new AroonUp(synthetic.Close, p.X6)[futureBar]) / Transform("AroonScale"), p, futureDate);
         values["aroonDown"] = QuantizeForecastValue(
-            (-50.0 + new AroonDown(synthetic.Close, p.X6Down)[futureBar]) / 50.0, p, futureDate);
+            (-Transform("AroonCenter") + new AroonDown(synthetic.Close, p.X6Down)[futureBar]) / Transform("AroonScale"), p, futureDate);
         values["dIMinus"] = QuantizeForecastValue(
-            Agc((-30.0 + new DIMinus(synthetic, p.X7)) / 30.0)[futureBar], p, futureDate);
+            Agc((-Transform("DiMinusCenter") + new DIMinus(synthetic, p.X7)) / Transform("DiScale"))[futureBar], p, futureDate);
         values["dIPlus"] = QuantizeForecastValue(
-            Agc((-25.0 + new DIPlus(synthetic, p.X7Plus)) / 30.0)[futureBar], p, futureDate);
+            Agc((-Transform("DiPlusCenter") + new DIPlus(synthetic, p.X7Plus)) / Transform("DiScale"))[futureBar], p, futureDate);
         values["correlationAngle_rep"] = QuantizeForecastValue(
-            new CorrelationAngle_rep(synthetic.Close, p.X8)[futureBar] / 180.0, p, futureDate);
+            new CorrelationAngle_rep(synthetic.Close, p.X8)[futureBar] / Transform("AngleScale"), p, futureDate);
         var correlation = new CorrelationTrend(synthetic.Close, p.X9);
         values["correlationTrend"] = QuantizeForecastValue(
             Agc(correlation, correlation.FirstValidIndex)[futureBar], p, futureDate);
-        var hurst = new EhlersInverseFisherTransform_gpt(new Hurst(synthetic.Close, p.X10), 3, 1);
-        values["hurst"] = QuantizeForecastValue(7.0 * (hurst[futureBar] - 0.6), p, futureDate);
-        var cmf = new EhlersInverseFisherTransform_gpt(new CMF(synthetic, p.X11), 3, 10);
-        values["cmf"] = QuantizeForecastValue(cmf[futureBar] - 0.1, p, futureDate);
-        var decibel = new EhlersInverseFisherTransform_gpt(new Decibel(synthetic.Close, p.X12), 8, 0.1);
-        values["decibel"] = QuantizeForecastValue(decibel[futureBar] + 0.55, p, futureDate);
+        var hurst = new EhlersInverseFisherTransform_gpt(new Hurst(synthetic.Close, p.X10), TransformPeriod("HurstFisherPeriod"), Transform("HurstFisherScale"));
+        values["hurst"] = QuantizeForecastValue(Transform("HurstScale") * (hurst[futureBar] - Transform("HurstCenter")), p, futureDate);
+        var cmf = new EhlersInverseFisherTransform_gpt(new CMF(synthetic, p.X11), TransformPeriod("CmfFisherPeriod"), Transform("CmfFisherScale"));
+        values["cmf"] = QuantizeForecastValue(cmf[futureBar] - Transform("CmfOffset"), p, futureDate);
+        var decibel = new EhlersInverseFisherTransform_gpt(new Decibel(synthetic.Close, p.X12), TransformPeriod("DecibelFisherPeriod"), Transform("DecibelFisherScale"));
+        values["decibel"] = QuantizeForecastValue(decibel[futureBar] + Transform("DecibelOffset"), p, futureDate);
         return values;
     }
 
@@ -502,8 +539,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
     {
         if (p.InputGradations <= 0)
             return value;
-        bool training = (date >= new DateTime(2020, 2, 27) && date <= new DateTime(2022, 10, 18)) ||
-                        (date >= new DateTime(2026, 2, 1) && date <= new DateTime(2026, 7, 21));
+        bool training = IsTrainingDate(date);
         if (p.ValidationWithoutGradation == 1 && !training)
             return value;
         if (double.IsNaN(value))
@@ -520,14 +556,6 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
             : (bin - half) / (double)half;
     }
 
-    private static DateTime NextTradingDate(DateTime date)
-    {
-        DateTime next = date.AddDays(1);
-        while (next.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
-            next = next.AddDays(1);
-        return next;
-    }
-
     private TimeSeries BuildJocker(BarHistory bars, ModelParameters p)
     {
         BarHistory highs = GetHistory(bars, "$NASDAQ_NEWHI");
@@ -541,14 +569,14 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
             double sum = sumHigh + sumLow;
             raw[bar] = sum <= 0 ? 0 : p.X13Mode == 0
                 ? (sumHigh - sumLow) / sum
-                : Math.Clamp(4.0 * (Math.Sqrt(Math.Max(0, sumHigh * sumLow)) / sum - 0.25), -1, 1);
+                : Math.Clamp(Transform("JockerScale") * (Math.Sqrt(Math.Max(0, sumHigh * sumLow)) / sum - Transform("JockerCenter")), -1, 1);
         }
         return EMA.Series(raw, p.X13);
     }
 
     private TimeSeries BuildMarketBreadth(BarHistory bars, ModelParameters p)
     {
-        string[] symbols = ["SPY", "XLV", "XLU", "XLE", "XLP"];
+        string[] symbols = TransformConfig.GetProperty("MarketBreadthSymbols").EnumerateArray().Select(value => value.GetString()!).ToArray();
         var inputs = new List<(TimeSeries Close, TimeSeries Vwma)>();
         foreach (string symbol in symbols)
         {
@@ -560,7 +588,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
             }
             catch { }
         }
-        var raw = new TimeSeries(bars.DateTimes, 50.0);
+        var raw = new TimeSeries(bars.DateTimes, Transform("MarketBreadthCenter"));
         for (int bar = 0; bar < bars.Count; bar++)
         {
             int up = 0, valid = 0;
@@ -569,7 +597,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
                 { valid++; if (close[bar] > vwma[bar]) up++; }
             if (valid > 0) raw[bar] = 100.0 * up / valid;
         }
-        return 0.01 * (EMA.Series(raw, p.X14) - 50.0);
+        return Transform("MarketBreadthScale") * (EMA.Series(raw, p.X14) - Transform("MarketBreadthCenter"));
     }
 
     private static TimeSeries Agc(TimeSeries source)
@@ -581,7 +609,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
         for (int bar = Math.Max(0, startIndex); bar < source.Count; bar++)
         {
             if (double.IsNaN(source[bar])) { result[bar] = 0; continue; }
-            peak *= 0.991; peak = Math.Max(peak, Math.Abs(source[bar])); result[bar] = source[bar] / peak;
+            peak *= Transform("AgcDecay"); peak = Math.Max(peak, Math.Abs(source[bar])); result[bar] = source[bar] / peak;
         }
         return result;
     }
@@ -594,8 +622,7 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
             double value = source[bar];
             if (!double.IsFinite(value)) { result[bar] = double.IsNaN(value) ? double.NaN : Math.Sign(value); continue; }
             DateTime date = bars.DateTimes[bar];
-            bool training = (date >= new DateTime(2020,2,27) && date <= new DateTime(2022,10,18)) ||
-                            (date >= new DateTime(2026,2,1) && date <= new DateTime(2026,7,21));
+            bool training = IsTrainingDate(date);
             if (validationRaw == 1 && !training) { result[bar] = value; continue; }
             value = Math.Clamp(value, -1, 1);
             if (levels == 1) { result[bar] = 0; continue; }
@@ -816,16 +843,45 @@ internal sealed class TradingEnsembleInference : UserStrategyBase
             Int("addLayer", 3), Int("exit_type", 1), activeFeatures, featureWeights);
     }
 
-    private static double ParseBench(string name)
+    private static ModelForecast CreateModelForecast(
+        string fileName, int networkType, int startIndex, double[] values,
+        double[,]? scenarioValues) =>
+        new(
+            fileName,
+            ParseModelMetric(fileName, "Bench", double.NegativeInfinity),
+            ParseModelMetric(fileName, "Penalty", double.PositiveInfinity),
+            ParseModelMetric(fileName, "Deals", double.PositiveInfinity),
+            ParseModelMetric(fileName, "Test", double.NegativeInfinity),
+            networkType,
+            ParseIndicatorCount(fileName),
+            startIndex,
+            values,
+            scenarioValues);
+
+    private static int ParseIndicatorCount(string fileName)
     {
-        Match match = Regex.Match(name, @"Bench\s*=?\s*(-?\d+(?:\.\d+)?)", RegexOptions.IgnoreCase);
+        Match match = Regex.Match(fileName, @"^(\d+)_", RegexOptions.CultureInvariant);
+        return match.Success && int.TryParse(match.Groups[1].Value, NumberStyles.Integer,
+            CultureInfo.InvariantCulture, out int count) && count > 0
+            ? count
+            : 0;
+    }
+
+    private static double ParseModelMetric(string name, string metric, double missingValue)
+    {
+        Match match = Regex.Match(
+            name,
+            $@"(?:^|_){Regex.Escape(metric)}\s*=?\s*(-?\d+(?:\.\d+)?)",
+            RegexOptions.IgnoreCase);
         return match.Success && double.TryParse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
-            ? value : double.NaN;
+            ? value : missingValue;
     }
 
     private sealed record FeatureSet(Dictionary<string, TimeSeries> Map, int StartIndex);
     private sealed record ModelForecast(
-        string FileName, double Bench, int NetworkType, int StartIndex, double[] Values);
+        string FileName, double Bench, double Penalty, double Deals, double Test,
+        int NetworkType, int IndicatorCount, int StartIndex, double[] Values,
+        double[,]? ScenarioValues);
     private sealed record ModelParameters(
         int NetworkType, int ContextMode, double Level, int CalculationMethod,
         int InputGradations, int ValidationWithoutGradation,

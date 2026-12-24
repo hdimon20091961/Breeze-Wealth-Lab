@@ -123,6 +123,31 @@ if (!spotStress.SpotStress || spotStress.State == VixCurveState.StrongContango |
     !spotStress.AdjustmentExplanation.Contains("рыночный стресс", StringComparison.Ordinal))
     throw new InvalidDataException("Spot VIX above M1 did not cap and explain strong contango.");
 
+VixTermPoint[] expiringFront =
+[
+    new(1, 24.7417), new(29, 22.6881), new(60, 22.6529),
+    new(91, 22.8088), new(120, 22.6567), new(151, 22.6973)
+];
+VixCurveStatePoint substitutedFront = VixCurveStateClassifier.Classify(
+    new(2026, 11, 17), expiringFront, 25.46);
+if (!substitutedFront.ExpiringM1PriceSubstituted ||
+    Math.Abs((substitutedFront.OriginalM1Price ?? double.NaN) - 24.7417) > 1e-12 ||
+    Math.Abs((substitutedFront.M1Price ?? double.NaN) - 22.6881) > 1e-12 ||
+    Math.Abs((substitutedFront.M2Price ?? double.NaN) - 22.6881) > 1e-12 ||
+    Math.Abs(substitutedFront.M1ToM2Pct ?? double.NaN) > 1e-12 ||
+    substitutedFront.AdjacentPairCount != expiringFront.Length - 1 ||
+    !substitutedFront.AdjustmentExplanation.Contains("контракты и сроки не сдвигались", StringComparison.Ordinal))
+    throw new InvalidDataException("Expiring M1 was not replaced by the M2 price without shifting contracts.");
+VixCurveStatePoint twoDaysRemain = VixCurveStateClassifier.Classify(
+    new(2026, 11, 16), expiringFront.Select((point, index) =>
+        point with { DaysToExpiration = point.DaysToExpiration + 1 }).ToArray(), 25.46);
+VixCurveStatePoint spotBelowM1 = VixCurveStateClassifier.Classify(
+    new(2026, 11, 17), expiringFront, 24.0);
+if (twoDaysRemain.ExpiringM1PriceSubstituted || spotBelowM1.ExpiringM1PriceSubstituted ||
+    Math.Abs((twoDaysRemain.M1Price ?? double.NaN) - 24.7417) > 1e-12 ||
+    Math.Abs((spotBelowM1.M1Price ?? double.NaN) - 24.7417) > 1e-12)
+    throw new InvalidDataException("M1 price substitution escaped its DTE<=1 and spot>M1 conditions.");
+
 VixTermPoint[] smallFrontInversion =
 [
     new(20, 20.0000), new(50, 19.9600), new(80, 20.2000),

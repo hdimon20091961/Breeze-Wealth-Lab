@@ -23,8 +23,15 @@ research/reference/
 preservation/snapshots/
 tests/FuturesCompileCheckTemp/
 tests/outputs/
+/research/
+/Rules1ResearchStrategy.cs
+/Rules1_RPA_ResearchStrategy.cs
+/Rules2ResearchStrategy.cs
+/docs/research/
+/docs/research-strategies.md
 E.ZIP
 deployment-result.txt
+deployment-breeze-dll-result.txt
 
 # Bundled local runtimes/dependencies and upstream checkouts
 tools/transcription/
@@ -37,4 +44,5 @@ tools/transcription/
 !.codex/skills/
 .codex/skills/*
 !.codex/skills/synchronized-chart-navigation/
+!.codex/skills/breeze-hover-tooltips/
 

@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -30,7 +31,11 @@ public partial class BreezeWindow : ChildWindow
         IReadOnlyDictionary<MarketZone, ForwardOutcomeStats> PhaseOutcomes,
         IReadOnlyDictionary<EmaResearchRegime, ForwardOutcomeStats> EmaOutcomes);
 
-    private sealed record TradingEfficiencyRow(string Key, double FullPeriod, double RecentPerformance);
+    private sealed record TradingEfficiencyRow(
+        string Key,
+        double Profit,
+        double ChandelierProfit,
+        double RecentPerformance);
 
     private sealed record TradingEfficiencyReport(
         IReadOnlyList<TradingEfficiencyRow> Rows,
@@ -40,6 +45,13 @@ public partial class BreezeWindow : ChildWindow
         DateTime RecentEnd);
 
     private readonly record struct TradingInputReadiness(bool IsReady, string Message);
+
+    private readonly record struct InputFreshness(
+        bool IsCurrent,
+        string Message,
+        DateTime? ReferenceDate,
+        DateTime? NewHighsDate,
+        DateTime? NewLowsDate);
 
     private sealed record ExportSnapshot(
         BreadthSeries Sp50,
@@ -56,9 +68,8 @@ public partial class BreezeWindow : ChildWindow
         ZweigSeries ZweigWorking);
 
     public const string WindowToken = "BreezeVL.MarketBreadth";
-    private const int DefaultVisibleBarCount = 200;
-    private const int MinimumVisibleBarCount = 20;
-    private const int VisibleBarStep = 20;
+    private const int DefaultVisibleBarCount = 48;
+    private const int MinimumVisibleBarCount = 8;
     private const int DefaultTradingPerformanceBars = 150;
     private const int TradingPerformanceBarStep = 10;
     private const int MinimumTradingPerformanceBars = 10;
@@ -76,8 +87,12 @@ public partial class BreezeWindow : ChildWindow
 
     public BreezeWindow()
     {
+        _restoringTradingOptions = true;
         InitializeComponent();
+        InitializeStockDrawdownsControls();
+        UpdateNumericFieldWidths();
         LoadPersistentLayout();
+        _restoringTradingOptions = false;
         Rules2Selector.IsChecked = _layoutState.SelectedScoreModel == "Rules2";
         Rules1Selector.IsChecked = Rules2Selector.IsChecked != true;
         _scoreSelectionReady = true;
@@ -118,6 +133,12 @@ public partial class BreezeWindow : ChildWindow
         FuzzyChart.CursorDateChanged += UpdateCursorValues;
         TitanicChart.CursorDateChanged += UpdateCursorValues;
         ZweigChart.CursorDateChanged += UpdateCursorValues;
+        NasdaqRepairChart.CursorDateChanged += UpdateCursorValues;
+        StockDrawdownsChart.CursorDateChanged += UpdateCursorValues;
+        Sp500RecoveryChart.CursorDateChanged += UpdateCursorValues;
+        InitializeRecoverySlider();
+        Sp500RecoveryExplanation.Text = Sp500Recovery.Explanation(_recoveryThreshold);
+        InitializeSp500RecoveryStatistics();
         TradingEnsembleChart.CursorDateChanged += UpdateCursorValues;
         TradingEnsembleChart.PaneLayoutChanged += () =>
         {
@@ -142,6 +163,18 @@ public partial class BreezeWindow : ChildWindow
                 ZweigChart.EndPaneResize();
                 _layoutState.ZweigTopRatio = ZweigChart.GetPaneRatio();
             }
+            else if (ReferenceEquals(_activeTwoPaneResizeChart, NasdaqRepairChart))
+            {
+                NasdaqRepairChart.EndPaneResize();
+                (_layoutState.NasdaqRepairPriceShare, _layoutState.NasdaqRepairIssuesShare) =
+                    NasdaqRepairChart.GetPaneShares();
+            }
+            else if (ReferenceEquals(_activeTwoPaneResizeChart, StockDrawdownsChart))
+            {
+                StockDrawdownsChart.EndPaneResize();
+                _layoutState.StockDrawdownsPriceShare = StockDrawdownsChart.GetPaneShares().Price;
+            }
+            if (ReferenceEquals(_activeTwoPaneResizeChart, Sp500RecoveryChart)) Sp500RecoveryChart.EndPaneResize();
             _activeTwoPaneResizeChart = null;
             if (saveTwoPaneLayout)
             {
@@ -164,6 +197,8 @@ public partial class BreezeWindow : ChildWindow
             _contangoLoadCts?.Cancel();
             _tradingEnsembleCts?.Cancel();
             _tradingForecastTimer?.Stop();
+            _recoveryLayoutTimer?.Stop();
+            StopRecoveryCache();
         };
         SetPlaceholders();
         UpdateOverviewBreadthMode();
@@ -175,12 +210,35 @@ public partial class BreezeWindow : ChildWindow
 
     private void OrderTabsByAnalysisPriority()
     {
-        TabItem[] orderedTabs = [FuzzyTab, TradingEnsemblesTab, OverviewTab, ContangoTab, TitanicTab, ZweigTab, SentimentTab, MarketSetupTab];
-        foreach (TabItem tab in orderedTabs)
-            BreadthTabs.Items.Remove(tab);
+        TabItem[] orderedTabs = [FuzzyTab, TradingEnsemblesTab, ContangoTab, AllBreezeTab, SentimentTab, MarketSetupTab];
+        _restoringTabSelection = true;
+        BreadthTabs.Items.Clear();
         foreach (TabItem tab in orderedTabs)
             BreadthTabs.Items.Add(tab);
-        BreadthTabs.SelectedItem = FuzzyTab;
+        foreach (TabItem tab in new[] { OverviewTab, TitanicTab, ZweigTab, NasdaqRepairTab, _vxnReversalTab, StockDrawdownsTab, Sp500RecoveryTab })
+            AllBreezeTabs.Items.Add(tab);
+        Style navigationHeaderStyle = (Style)FindResource("NavigationTabHeaderStyle");
+        foreach (TabItem tab in BreadthTabs.Items.Cast<TabItem>().Concat(AllBreezeTabs.Items.Cast<TabItem>()))
+            if (tab.Header is TextBlock header)
+                header.Style = navigationHeaderStyle;
+        MoveNasdaqPage(_layoutState.NasdaqRepairMode == "VxnReversal");
+        AllBreezeTabs.SelectionChanged += BreadthTabsSelectionChanged;
+        AllBreezeTabs.SelectedIndex = Math.Clamp(_layoutState.SelectedAllBreezeTabIndex, 0, AllBreezeTabs.Items.Count - 1);
+        BreadthTabs.SelectedIndex = Math.Clamp(_layoutState.SelectedMainTabIndex, 0, BreadthTabs.Items.Count - 1);
+        _restoringTabSelection = false;
+        _allBreezeWasActive = false;
+        if (ReferenceEquals(BreadthTabs.SelectedItem, AllBreezeTab))
+        {
+            int savedIndex = Math.Clamp(_layoutState.SelectedAllBreezeTabIndex, 0, AllBreezeTabs.Items.Count - 1);
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+            {
+                if (!ReferenceEquals(BreadthTabs.SelectedItem, AllBreezeTab))
+                    return;
+                _allBreezeWasActive = true;
+                AllBreezeTabs.SelectedIndex = savedIndex;
+            }));
+        }
+        UpdateBottomNavigationForSelectedTab();
     }
 
     public override string Token => WindowToken;
@@ -215,6 +273,7 @@ public partial class BreezeWindow : ChildWindow
     private BreadthSeries? _nasdaq100Series;
     private BreadthSeries? _nasdaq50Series;
     private PriceSeries? _sp500PriceSeries;
+    private PriceSeries? _qqqPriceSeries;
     private BarHistory? _sp500Bars;
     private PriceSeries? _svxyPriceSeries;
     private PriceSeries? _vixPriceSeries;
@@ -235,13 +294,24 @@ public partial class BreezeWindow : ChildWindow
     private ZweigSeries? _zweigSeries;
     private ZweigSeries? _zweigStrongSeries;
     private ZweigSeries? _zweigWorkingSeries;
+    private NasdaqRepairSeries? _nasdaqRepairSeries;
+    private VxnReversalSeries? _vxnReversalSeries;
+    private IReadOnlyDictionary<DateTime, int>? _stockDrawdownStages;
     private IReadOnlyDictionary<string, TradingEnsembleSeries> _tradingEnsembles =
         new Dictionary<string, TradingEnsembleSeries>(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyDictionary<DateTime, IReadOnlyList<double>> _tradingChandelierStops =
         new Dictionary<DateTime, IReadOnlyList<double>>();
+    private IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>> _tradingChandelierStopDetails =
+        new Dictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>>();
     private IReadOnlyDictionary<DateTime, IReadOnlyList<double>> _tradingChandelierExecutions =
         new Dictionary<DateTime, IReadOnlyList<double>>();
+    private IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierExecutionGroup>> _tradingChandelierExecutionDetails =
+        new Dictionary<DateTime, IReadOnlyList<TradingChandelierExecutionGroup>>();
     private IReadOnlyDictionary<DateTime, TradingActivePosition> _tradingActualActivePositions =
+        new Dictionary<DateTime, TradingActivePosition>();
+    private IReadOnlyDictionary<DateTime, TradingActivePosition> _tradingHeldActivePositions =
+        new Dictionary<DateTime, TradingActivePosition>();
+    private IReadOnlyDictionary<DateTime, TradingActivePosition> _tradingScheduledActivePositions =
         new Dictionary<DateTime, TradingActivePosition>();
     private IReadOnlyDictionary<DateTime, TradingActivePosition> _tradingTargetActivePositions =
         new Dictionary<DateTime, TradingActivePosition>();
@@ -252,8 +322,12 @@ public partial class BreezeWindow : ChildWindow
     private int _tradingEnsembleDataGeneration = -1;
     private bool _tradingInputsReady;
     private string _tradingInputStatus = "Ожидайте завершения общего расчёта.";
+    private InputFreshness _nasdaqBreadthFreshness = new(
+        true, string.Empty, null, null, null);
+    private HashSet<DateTime> _nasdaqNewHighDates = [];
+    private HashSet<DateTime> _nasdaqNewLowDates = [];
     private bool _initialCalculationStarted;
-    private int _tradingForecastDays = 10;
+    private int _tradingForecastDays = 5;
     private int _tradingPerformanceBars = DefaultTradingPerformanceBars;
     private DispatcherTimer? _tradingForecastTimer;
     private bool _tradingGpuDirectoryTreeInitialized;
@@ -262,6 +336,8 @@ public partial class BreezeWindow : ChildWindow
     private string _tradingAnalysisReportText = string.Empty;
     private static readonly object DirectoryTreePlaceholder = new();
     private int _visibleBarCount = DefaultVisibleBarCount;
+    private int _visibleBarsWidthDigitCount = -1;
+    private int _performanceBarsWidthDigitCount = -1;
     private DateTime? _cursorDate;
     private bool _cursorPinned;
     private bool _horizontalDragCursorActive;
@@ -270,6 +346,9 @@ public partial class BreezeWindow : ChildWindow
     private bool _isTradingPaneResizing;
     private FrameworkElement? _activeTwoPaneResizeChart;
     private bool _persistentLayoutLoaded;
+    private bool _restoringTradingOptions;
+    private bool _restoringTabSelection;
+    private bool _allBreezeWasActive;
     private BreezeLayoutState _layoutState = new();
     private Point _panStartPoint;
     private double _panStartSlider;
@@ -300,6 +379,10 @@ public partial class BreezeWindow : ChildWindow
     private MarketResearchSummary? _marketResearch;
 
     private string CurrentScoreModel => Rules2Selector?.IsChecked == true ? "Rules2" : "Rules1";
+    private NasdaqRepairViewMode CurrentNasdaqRepairMode =>
+        NasdaqRepairMode?.SelectedIndex == 1
+            ? NasdaqRepairViewMode.VxnReversal
+            : NasdaqRepairViewMode.Repair;
 
     private BreadthChart[] AllCharts =>
     [
@@ -325,6 +408,51 @@ public partial class BreezeWindow : ChildWindow
             state.TradingEnsembleBoundary,
             state.TradingDecileBoundary);
         TradingEnsembleChart.SetCollapsedPanes(state.TradingCollapsed);
+        _restoringTradingOptions = true;
+        try
+        {
+            OverviewEma.IsChecked = state.OverviewEma;
+            _updatingOverviewSelection = true;
+            OverviewFull.IsChecked = state.OverviewFull;
+            OverviewSp50.IsChecked = state.OverviewSp50;
+            OverviewSp100.IsChecked = state.OverviewSp100;
+            OverviewSp200.IsChecked = state.OverviewSp200;
+            OverviewNasdaq100.IsChecked = state.OverviewNasdaq100;
+            OverviewLogBreadth.IsChecked = state.OverviewLogBreadth;
+            OverviewAtrp.IsChecked = state.OverviewAtrp;
+            _updatingOverviewSelection = false;
+            TitanicShowActive.IsChecked = state.TitanicShowActive;
+            TitanicShowPersistent.IsChecked = state.TitanicShowPersistent;
+            TitanicShowHold.IsChecked = state.TitanicShowHold;
+            TitanicShowNewHigh.IsChecked = state.TitanicShowNewHigh;
+            TitanicShowNewLow.IsChecked = state.TitanicShowNewLow;
+            TitanicShowValue.IsChecked = state.TitanicShowValue;
+            ZweigShowHold.IsChecked = state.ZweigShowHold;
+            UseWorkingZweig.IsChecked = state.ZweigWorkingMode;
+            StockDrawdownsShowEma.IsChecked = state.StockDrawdownsShowEma;
+            StockDrawdownsPeak.SelectedItem = state.StockDrawdownsPeak;
+            StockDrawdownsDepth.SelectedItem = state.StockDrawdownsDepth;
+            StockDrawdownsEntry.SelectedItem = state.StockDrawdownsEntry;
+            StockDrawdownsConfirm.IsChecked = state.StockDrawdownsConfirm;
+            StockDrawdownsUseTop.IsChecked = state.StockDrawdownsUseTop;
+            StockDrawdownsTop.SelectedItem = state.StockDrawdownsTop;
+            StockDrawdownsUseLow.IsChecked = state.StockDrawdownsUseLow;
+            StockDrawdownsLow.SelectedItem = state.StockDrawdownsLow;
+            TradingShowGpuZz1.IsChecked = state.TradingShowGpuZz1;
+            TradingShowGpuZz2.IsChecked = state.TradingShowGpuZz2;
+            TradingShowGpuZz3.IsChecked = state.TradingShowGpuZz3;
+            TradingShowTorchZz1.IsChecked = state.TradingShowTorchZz1;
+            TradingShowTorchZz2.IsChecked = state.TradingShowTorchZz2;
+            TradingShowTorchZz1Jordan.IsChecked = state.TradingShowTorchZz1Jordan;
+            TradingShowTorchZz2Jordan.IsChecked = state.TradingShowTorchZz2Jordan;
+            TradingShowEncogZz1.IsChecked = state.TradingShowEncogZz1;
+            TradingShowEncogZz2.IsChecked = state.TradingShowEncogZz2;
+            TradingShowEma.IsChecked = state.TradingShowEma;
+        }
+        finally
+        {
+            _restoringTradingOptions = false;
+        }
         ApplyOverviewRatio(state.OverviewCombinedRatio);
         ApplyStarRatio(OverviewFullLeftColumn, OverviewFullRightColumn,
             state.OverviewFullLeftRatio, 0.20, 0.80);
@@ -336,6 +464,33 @@ public partial class BreezeWindow : ChildWindow
             state.ContangoTopRatio, 0.20, 0.85);
         TitanicChart.SetPaneRatio(state.TitanicTopRatio);
         ZweigChart.SetPaneRatio(state.ZweigTopRatio);
+        ApplyStarRatio(TitanicAnalysisColumn, TitanicChartColumn, state.TitanicAnalysisRatio, 0.20, 0.65);
+        ApplyStarRatio(ZweigAnalysisColumn, ZweigChartColumn, state.ZweigAnalysisRatio, 0.20, 0.65);
+        NasdaqRepairChart.SetPaneShares(state.NasdaqRepairPriceShare, state.NasdaqRepairIssuesShare);
+        StockDrawdownsChart.SetPaneShares(state.StockDrawdownsPriceShare, 0.21);
+        ApplyStarRatio(StockDrawdownsAnalysisColumn, StockDrawdownsChartColumn,
+            state.StockDrawdownsAnalysisRatio, 0.20, 0.65);
+        double repairAnalysisRatio = Math.Clamp(state.NasdaqRepairAnalysisRatio, 0.20, 0.65);
+        NasdaqRepairAnalysisColumn.Width = new GridLength(repairAnalysisRatio, GridUnitType.Star);
+        NasdaqRepairChartColumn.Width = new GridLength(1.0 - repairAnalysisRatio, GridUnitType.Star);
+        _restoringTradingOptions = true;
+        try
+        {
+            NasdaqRepairShowSpy.IsChecked = state.NasdaqRepairShowSpy;
+            NasdaqRepairShowQqq.IsChecked = state.NasdaqRepairShowQqq;
+            NasdaqRepairShowEma.IsChecked = state.NasdaqRepairShowEma;
+            NasdaqRepairUseFirst70.IsChecked = state.NasdaqRepairUseFirst70;
+            NasdaqRepairMode.SelectedIndex = string.Equals(
+                state.NasdaqRepairMode, "VxnReversal", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        }
+        finally
+        {
+            _restoringTradingOptions = false;
+        }
+        NasdaqRepairChart.SetPriceVisibility(state.NasdaqRepairShowSpy, state.NasdaqRepairShowQqq);
+        NasdaqRepairChart.SetShowEma(state.NasdaqRepairShowEma);
+        NasdaqRepairChart.SetUseFirst70(state.NasdaqRepairUseFirst70);
+        ApplyNasdaqRepairMode(save: false);
         ApplyStarRatio(SentimentTopRow, SentimentBottomRow,
             state.SentimentTopRatio, 0.20, 0.85);
         ApplyStarRatio(MarketSetupAnalysisColumn, MarketSetupChartColumn,
@@ -360,6 +515,54 @@ public partial class BreezeWindow : ChildWindow
 
     private void SavePersistentLayout()
     {
+        if (OverviewEma is not null)
+        {
+            _layoutState.OverviewEma = OverviewEma.IsChecked == true;
+            _layoutState.OverviewFull = OverviewFull.IsChecked == true;
+            _layoutState.OverviewSp50 = OverviewSp50.IsChecked == true;
+            _layoutState.OverviewSp100 = OverviewSp100.IsChecked == true;
+            _layoutState.OverviewSp200 = OverviewSp200.IsChecked == true;
+            _layoutState.OverviewNasdaq100 = OverviewNasdaq100.IsChecked == true;
+            _layoutState.OverviewLogBreadth = OverviewLogBreadth.IsChecked == true;
+            _layoutState.OverviewAtrp = OverviewAtrp.IsChecked == true;
+        }
+        if (TitanicShowActive is not null)
+        {
+            _layoutState.TitanicShowActive = TitanicShowActive.IsChecked == true;
+            _layoutState.TitanicShowPersistent = TitanicShowPersistent.IsChecked == true;
+            _layoutState.TitanicShowHold = TitanicShowHold.IsChecked == true;
+            _layoutState.TitanicShowNewHigh = TitanicShowNewHigh.IsChecked == true;
+            _layoutState.TitanicShowNewLow = TitanicShowNewLow.IsChecked == true;
+            _layoutState.TitanicShowValue = TitanicShowValue.IsChecked == true;
+        }
+        if (ZweigShowHold is not null)
+            _layoutState.ZweigShowHold = ZweigShowHold.IsChecked == true;
+        if (UseWorkingZweig is not null)
+            _layoutState.ZweigWorkingMode = UseWorkingZweig.IsChecked == true;
+        if (StockDrawdownsPeak?.SelectedItem is int peak)
+            _layoutState.StockDrawdownsPeak = peak;
+        if (StockDrawdownsDepth?.SelectedItem is int depth)
+            _layoutState.StockDrawdownsDepth = depth;
+        if (StockDrawdownsEntry?.SelectedItem is int entry)
+            _layoutState.StockDrawdownsEntry = entry;
+        if (StockDrawdownsConfirm is not null)
+            _layoutState.StockDrawdownsConfirm = StockDrawdownsConfirm.IsChecked == true;
+        if (StockDrawdownsUseTop is not null)
+            _layoutState.StockDrawdownsUseTop = StockDrawdownsUseTop.IsChecked == true;
+        if (StockDrawdownsTop?.SelectedItem is int top)
+            _layoutState.StockDrawdownsTop = top;
+        if (StockDrawdownsUseLow is not null)
+            _layoutState.StockDrawdownsUseLow = StockDrawdownsUseLow.IsChecked == true;
+        if (StockDrawdownsLow?.SelectedItem is int low)
+            _layoutState.StockDrawdownsLow = low;
+        if (StockDrawdownsShowEma is not null)
+            _layoutState.StockDrawdownsShowEma = StockDrawdownsShowEma.IsChecked == true;
+        if (!_restoringTabSelection && BreadthTabs is not null && AllBreezeTabs is not null &&
+            BreadthTabs.Items.Count > 0 && AllBreezeTabs.Items.Count > 0)
+        {
+            if (BreadthTabs.SelectedIndex >= 0)
+                _layoutState.SelectedMainTabIndex = BreadthTabs.SelectedIndex;
+        }
         if (BreezeLayoutStore.TrySave(_layoutState))
             _persistentLayoutLoaded = true;
     }
@@ -370,6 +573,20 @@ public partial class BreezeWindow : ChildWindow
         _layoutState.TradingPriceBoundary = price;
         _layoutState.TradingEnsembleBoundary = ensemble;
         _layoutState.TradingDecileBoundary = decile;
+    }
+
+    private void CaptureTradingOptions()
+    {
+        _layoutState.TradingShowGpuZz1 = TradingShowGpuZz1.IsChecked == true;
+        _layoutState.TradingShowGpuZz2 = TradingShowGpuZz2.IsChecked == true;
+        _layoutState.TradingShowGpuZz3 = TradingShowGpuZz3.IsChecked == true;
+        _layoutState.TradingShowTorchZz1 = TradingShowTorchZz1.IsChecked == true;
+        _layoutState.TradingShowTorchZz2 = TradingShowTorchZz2.IsChecked == true;
+        _layoutState.TradingShowTorchZz1Jordan = TradingShowTorchZz1Jordan.IsChecked == true;
+        _layoutState.TradingShowTorchZz2Jordan = TradingShowTorchZz2Jordan.IsChecked == true;
+        _layoutState.TradingShowEncogZz1 = TradingShowEncogZz1.IsChecked == true;
+        _layoutState.TradingShowEncogZz2 = TradingShowEncogZz2.IsChecked == true;
+        _layoutState.TradingShowEma = TradingShowEma.IsChecked == true;
     }
 
     private void LayoutSplitterDragCompleted(object sender, DragCompletedEventArgs e)
@@ -393,6 +610,18 @@ public partial class BreezeWindow : ChildWindow
             _layoutState.FuzzyAnalysisRatio = Ratio(
                 FuzzyAnalysisColumn.ActualWidth, FuzzyChartColumn.ActualWidth,
                 _layoutState.FuzzyAnalysisRatio);
+        else if (ReferenceEquals(sender, NasdaqRepairAnalysisSplitter))
+            _layoutState.NasdaqRepairAnalysisRatio = Ratio(
+                NasdaqRepairAnalysisColumn.ActualWidth, NasdaqRepairChartColumn.ActualWidth,
+                _layoutState.NasdaqRepairAnalysisRatio);
+        else if (ReferenceEquals(sender, TitanicAnalysisSplitter))
+            _layoutState.TitanicAnalysisRatio = Ratio(
+                TitanicAnalysisColumn.ActualWidth, TitanicChartColumn.ActualWidth,
+                _layoutState.TitanicAnalysisRatio);
+        else if (ReferenceEquals(sender, ZweigAnalysisSplitter))
+            _layoutState.ZweigAnalysisRatio = Ratio(
+                ZweigAnalysisColumn.ActualWidth, ZweigChartColumn.ActualWidth,
+                _layoutState.ZweigAnalysisRatio);
         else if (ReferenceEquals(sender, TradingAnalysisSplitter))
             _layoutState.TradingAnalysisRatio = Ratio(
                 TradingAnalysisColumn.ActualWidth, TradingChartColumn.ActualWidth,
@@ -596,6 +825,10 @@ public partial class BreezeWindow : ChildWindow
         }
 
         ResetContangoForRecalculation();
+        _vxnReversalSeries = null;
+        _stockDrawdownStages = null;
+        SetStockDrawdownsSource(null);
+        SetSp500RecoverySource(null);
 
         _calculationCts?.Cancel();
         _calculationCts?.Dispose();
@@ -616,8 +849,10 @@ public partial class BreezeWindow : ChildWindow
                 ?.AddDays(-7) ?? technicalWarmupStart;
             if (spyHistoryStart > technicalWarmupStart)
                 spyHistoryStart = technicalWarmupStart;
+            bool useWealthDataDrawdowns = DefaultDataSets.FindIndex([sp], "S&P 500") is not null;
             BreadthCalculationResult spResult = await Task.Run(() =>
-                BreadthCalculator.Calculate(sp, [200, 100, 50], start, end, progress, cancellationToken),
+                BreadthCalculator.Calculate(sp, [200, 100, 50], start, end, progress, cancellationToken,
+                    includeStockDrawdowns: useWealthDataDrawdowns),
                 cancellationToken);
             IReadOnlyList<BreadthSeries> spSeries = spResult.Series;
 
@@ -626,8 +861,28 @@ public partial class BreezeWindow : ChildWindow
             BreadthSeries sp50Series = spSeries.Single(series => series.Period == 50);
             SetStatus("S&P 500 breadth ready. Loading SPY and NYSE Zweig histories …");
 
+            DataSet[] allDataSets = WLHost.Instance.DataSets.ToArray();
+            Task<Dictionary<string, PriceSeries>> recoveryTask = Task.Run(() =>
+            {
+                var history = new Dictionary<string, PriceSeries>();
+                foreach (string symbol in new[] { "SPY", "QQQ", "RSP", "DIA" })
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        history[symbol] = BreadthCalculator.LoadPriceSeries(sp, symbol, new DateTime(2001, 12, 20), end, symbol);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        // An unavailable comparison instrument must not block other Breeze calculations.
+                    }
+                }
+                return history;
+            }, cancellationToken);
             Task<BarHistory> spyTask = Task.Run(() =>
                 BreadthCalculator.LoadRawHistory(sp, "SPY", spyHistoryStart, end), cancellationToken);
+            Task<VxnHistoryLoadResult> vxnTask = Task.Run(() =>
+                VxnReversalCalculator.LoadHistory(allDataSets, spyHistoryStart, end), cancellationToken);
             Task<PriceSeries> advancingTask = Task.Run(() =>
                 BreadthCalculator.LoadPriceSeries(sp, "$NYSE_ADVN", technicalWarmupStart, end, "NYSE Advancing"),
                 cancellationToken);
@@ -647,9 +902,10 @@ public partial class BreezeWindow : ChildWindow
                     return null;
                 }
             }, cancellationToken);
-            await Task.WhenAll(spyTask, advancingTask, decliningTask);
+            await Task.WhenAll(spyTask, advancingTask, decliningTask, vxnTask);
             BarHistory sp500Bars = await spyTask;
             PriceSeries sp500Price = BreadthCalculator.ToPriceSeries(sp500Bars, "S&P 500 (SPY)");
+            VxnHistoryLoadResult vxnHistory = await vxnTask;
             HashSet<DateTime> spyTradingDates = sp500Price.Points
                 .Select(point => point.Date.Date)
                 .ToHashSet();
@@ -678,17 +934,43 @@ public partial class BreezeWindow : ChildWindow
             Task<PriceSeries> qqqTask = Task.Run(() =>
                 BreadthCalculator.LoadPriceSeries(nasdaq, "QQQ", technicalWarmupStart, end, "Nasdaq 100 (QQQ)"),
                 cancellationToken);
+            Task<BarHistory> nasdaqAdvancingTask = Task.Run(() =>
+                BreadthCalculator.LoadRawHistory(nasdaq, "$NASDAQ_ADVN", technicalWarmupStart, end),
+                cancellationToken);
+            Task<BarHistory> nasdaqDecliningTask = Task.Run(() =>
+                BreadthCalculator.LoadRawHistory(nasdaq, "$NASDAQ_DECLN", technicalWarmupStart, end),
+                cancellationToken);
             Task<BarHistory> newHighsTask = Task.Run(() =>
                 BreadthCalculator.LoadRawHistory(nasdaq, "$NASDAQ_NEWHI", technicalWarmupStart, end),
                 cancellationToken);
             Task<BarHistory> newLowsTask = Task.Run(() =>
                 BreadthCalculator.LoadRawHistory(nasdaq, "$NASDAQ_NEWLO", technicalWarmupStart, end),
                 cancellationToken);
-            await Task.WhenAll(qqqTask, newHighsTask, newLowsTask);
+            await Task.WhenAll(qqqTask, nasdaqAdvancingTask, nasdaqDecliningTask, newHighsTask, newLowsTask);
             BarHistory nasdaqNewHighs = await newHighsTask;
             BarHistory nasdaqNewLows = await newLowsTask;
+            PriceSeries qqqPrice = await qqqTask;
+            VxnReversalSeries vxnReversalSeries = VxnReversalCalculator.Calculate(
+                vxnHistory,
+                sp500Price.Points.Select(point => point.Date).ToArray(),
+                qqqPrice);
+            if (vxnReversalSeries.HasWarning)
+            {
+                WLHost.Instance.AddLogItem(
+                    "Market Breeze",
+                    vxnReversalSeries.Warning,
+                    WLColor.Orange,
+                    null,
+                    this);
+            }
+            NasdaqRepairSeries nasdaqRepairSeries = NasdaqRepairCalculator.Calculate(
+                await nasdaqAdvancingTask,
+                await nasdaqDecliningTask,
+                sp500Price.Points.Select(point => point.Date).ToArray());
+            nasdaqRepairSeries = NasdaqRepairCalculator.ApplyLifecycle(
+                nasdaqRepairSeries, NasdaqRepairUseFirst70.IsChecked == true);
             TitanicSeries titanicSeries = TitanicSyndromeCalculator.Calculate(
-                await qqqTask,
+                qqqPrice,
                 BreadthCalculator.ToPriceSeries(nasdaqNewHighs, "Nasdaq New Highs"),
                 BreadthCalculator.ToPriceSeries(nasdaqNewLows, "Nasdaq New Lows"),
                 nasdaq50Series, spyTradingDates, start, end);
@@ -732,13 +1014,28 @@ public partial class BreezeWindow : ChildWindow
                 ("CNN Fear Greed", cnnFearGreedTask.Result, 0),
                 ("Risk Measure", riskMeasureTask.Result, 0),
                 ("Panic Euphoria", panicEuphoriaTask.Result, 7),
-                ("NASDAQ New Highs", nasdaqNewHighs, 0),
-                ("NASDAQ New Lows", nasdaqNewLows, 0),
                 ("XLV", sectorTasks[0].Result, 0),
                 ("XLU", sectorTasks[1].Result, 0),
                 ("XLE", sectorTasks[2].Result, 0),
                 ("XLP", sectorTasks[3].Result, 0));
+            _nasdaqBreadthFreshness = EvaluateNasdaqBreadthFreshness(
+                sp500Bars,
+                nasdaqNewHighs,
+                nasdaqNewLows);
+            _nasdaqNewHighDates = FiniteHistoryDates(nasdaqNewHighs);
+            _nasdaqNewLowDates = FiniteHistoryDates(nasdaqNewLows);
+            if (!_nasdaqBreadthFreshness.IsCurrent)
+            {
+                WLHost.Instance.AddLogItem(
+                    "Market Breeze",
+                    _nasdaqBreadthFreshness.Message,
+                    WLColor.Orange,
+                    null,
+                    this);
+            }
 
+            cancellationToken.ThrowIfCancellationRequested();
+            var recoveryHistories = await recoveryTask;
             cancellationToken.ThrowIfCancellationRequested();
             _marketDataGeneration++;
             _tradingInputsReady = tradingInputReadiness.IsReady;
@@ -750,6 +1047,7 @@ public partial class BreezeWindow : ChildWindow
             _nasdaq100Series = nasdaq100Series;
             _nasdaq50Series = nasdaq50Series;
             _sp500PriceSeries = sp500Price;
+            _qqqPriceSeries = qqqPrice;
             _sp500Bars = sp500Bars;
             _svxyPriceSeries = svxyPrice;
             _technicalIndicators = technicalIndicators;
@@ -758,7 +1056,16 @@ public partial class BreezeWindow : ChildWindow
             _zweigStrongSeries = zweigStrongSeries;
             _zweigWorkingSeries = zweigWorkingSeries;
             _fuzzyStates = fuzzyStates;
+            titanicSeries = TitanicSyndromeCalculator.WithPersistentDays(titanicSeries, _layoutState.TitanicPersistentDays);
             _titanicSeries = titanicSeries;
+            _nasdaqRepairSeries = nasdaqRepairSeries;
+            _vxnReversalSeries = vxnReversalSeries;
+            _stockDrawdownStages = Sp500StockDrawdowns.BuildStages(
+                sp500Price.Points.Select(point => point.Date), spResult.StockDrawdowns);
+            SetStockDrawdownsSource(spResult);
+
+            if (!recoveryHistories.ContainsKey("QQQ")) recoveryHistories["QQQ"] = qqqPrice;
+            SetSp500RecoverySource(recoveryHistories.GetValueOrDefault("SPY") ?? sp500Price, recoveryHistories);
 
             Sp200Chart.SetSeries(sp200Series);
             SentimentSpChart.SetSeries(sp200Series);
@@ -781,12 +1088,20 @@ public partial class BreezeWindow : ChildWindow
             Sp100Chart.SetSeries(sp100Series);
             Sp50Chart.SetSeries(sp50Series);
             Nasdaq100Chart.SetSeries(nasdaq100Series);
+            foreach (BreadthChart chart in new[] { Sp50Chart, Sp100Chart, Sp200Chart, Nasdaq100Chart })
+                chart.SetTechnicalIndicators(technicalIndicators);
             OverviewCombinedChart.SetTechnicalIndicators(technicalIndicators);
             OverviewAtrpChart.SetSeries(technicalIndicators);
             UpdateOverviewBreadthMode();
             UpdateContangoBreadthOverlays();
             SetFuzzyStateData(fuzzyStates);
             TitanicChart.SetData(titanicSeries);
+            NasdaqRepairChart.SetData(sp500Price, qqqPrice, nasdaqRepairSeries, vxnReversalSeries);
+            NasdaqRepairChart.SetPriceVisibility(
+                NasdaqRepairShowSpy.IsChecked == true,
+                NasdaqRepairShowQqq.IsChecked == true);
+            NasdaqRepairChart.SetShowEma(NasdaqRepairShowEma.IsChecked == true);
+            NasdaqRepairChart.SetUseFirst70(NasdaqRepairUseFirst70.IsChecked == true);
             TradingEnsembleChart.SetData(_tradingEnsembles, sp500Price, technicalIndicators);
             ApplyTradingEnsembleOptions();
             SetActiveZweigMode(exportConfidence: false);
@@ -811,7 +1126,8 @@ public partial class BreezeWindow : ChildWindow
             string historySummary =
                 $"Histories used: S&P {spResult.LoadedHistoryCount}, Nasdaq {nasdaqResult.LoadedHistoryCount}.";
             SetModelAwareStatus(
-                $"Ready: {start:yyyy-MM-dd} — {end:yyyy-MM-dd}. {historySummary} {exportMessage}",
+                $"Ready: {start:yyyy-MM-dd} — {end:yyyy-MM-dd}. {historySummary} " +
+                exportMessage,
                 providerErrors > 0 ? BreadthProgressLevel.Waiting : BreadthProgressLevel.Normal);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -846,16 +1162,31 @@ public partial class BreezeWindow : ChildWindow
     private void SetStatus(string message, BreadthProgressLevel level = BreadthProgressLevel.Normal)
     {
         StatusText.Text = message;
+        var toolTipContent = new StackPanel { MaxWidth = 690 };
+        if (!_nasdaqBreadthFreshness.IsCurrent &&
+            !string.IsNullOrWhiteSpace(_nasdaqBreadthFreshness.Message))
+        {
+            toolTipContent.Children.Add(new TextBlock
+            {
+                Text = _nasdaqBreadthFreshness.Message,
+                TextWrapping = TextWrapping.Wrap,
+                MaxWidth = 690,
+                Padding = new Thickness(4),
+                Foreground = Brushes.Red,
+                FontWeight = FontWeights.Bold
+            });
+        }
+        toolTipContent.Children.Add(new TextBlock
+        {
+            Text = message,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 690,
+            Padding = new Thickness(4)
+        });
         StatusText.ToolTip = new ToolTip
         {
             MaxWidth = 720,
-            Content = new TextBlock
-            {
-                Text = message,
-                TextWrapping = TextWrapping.Wrap,
-                MaxWidth = 690,
-                Padding = new Thickness(4)
-            }
+            Content = toolTipContent
         };
         StatusText.BeginAnimation(OpacityProperty, null);
         StatusText.Opacity = 1.0;
@@ -909,10 +1240,40 @@ public partial class BreezeWindow : ChildWindow
     }
 
     private void DecreaseVisibleBarsClick(object sender, RoutedEventArgs e) =>
-        ChangeVisibleBarCount(-VisibleBarStep);
+        ChangeVisibleBarCount(-1);
 
     private void IncreaseVisibleBarsClick(object sender, RoutedEventArgs e) =>
-        ChangeVisibleBarCount(VisibleBarStep);
+        ChangeVisibleBarCount(1);
+
+    private void VisibleBarsLostFocus(object sender, KeyboardFocusChangedEventArgs e) =>
+        CommitVisibleBarCount();
+
+    private void VisibleBarsTextChanged(object sender, TextChangedEventArgs e) =>
+        UpdateNumericFieldWidths();
+
+    private void VisibleBarsKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            CommitVisibleBarCount();
+            VisibleBarsText.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            VisibleBarsText.Text = _visibleBarCount.ToString(CultureInfo.InvariantCulture);
+            VisibleBarsText.SelectAll();
+            e.Handled = true;
+        }
+    }
+
+    private void CommitVisibleBarCount()
+    {
+        if (int.TryParse(VisibleBarsText.Text, NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out int value))
+            SetExactVisibleBarCount(value);
+        VisibleBarsText.Text = _visibleBarCount.ToString(CultureInfo.InvariantCulture);
+    }
 
     private void DecreaseTradingPerformanceBarsClick(object sender, RoutedEventArgs e) =>
         ChangeTradingPerformanceBars(-TradingPerformanceBarStep);
@@ -932,6 +1293,7 @@ public partial class BreezeWindow : ChildWindow
             return;
         _tradingPerformanceBars = next;
         TradingPerformanceBarsText.Text = next.ToString(CultureInfo.InvariantCulture);
+        UpdateNumericFieldWidths();
         TradingEnsembleChart.SetRecentPerformanceBars(next);
         UpdateTradingAnalysis(SelectedTradingPackageKeys());
     }
@@ -951,11 +1313,22 @@ public partial class BreezeWindow : ChildWindow
             e.Handled = true;
             return;
         }
+        if (IsDescendantOf(source, NasdaqRepairAnalysisPanel))
+        {
+            double amount = e.Delta == 0
+                ? Math.Max(24.0, NasdaqRepairAnalysisScroll.ViewportHeight)
+                : Math.Max(24.0, Math.Abs(e.Delta) / 3.0);
+            double offset = NasdaqRepairAnalysisScroll.VerticalOffset + (e.Delta > 0 ? -amount : amount);
+            NasdaqRepairAnalysisScroll.ScrollToVerticalOffset(Math.Clamp(
+                offset, 0.0, Math.Max(0.0, NasdaqRepairAnalysisScroll.ScrollableHeight)));
+            e.Handled = true;
+            return;
+        }
 
         if (FindChartElement(source) is null)
             return;
 
-        ZoomVisibleBarsAtCursor(e.Delta > 0 ? -VisibleBarStep : VisibleBarStep);
+        ZoomVisibleBarsAtCursor(e.Delta > 0 ? -1 : 1);
         e.Handled = true;
     }
 
@@ -989,6 +1362,16 @@ public partial class BreezeWindow : ChildWindow
         if (IsDescendantOf(source, ZweigChart) && ZweigChart.TryBeginPaneResize(e.GetPosition(ZweigChart)))
         {
             _activeTwoPaneResizeChart = ZweigChart;
+            _previousOverrideCursor = Mouse.OverrideCursor;
+            Mouse.OverrideCursor = Cursors.SizeNS;
+            BreadthTabs.CaptureMouse();
+            e.Handled = true;
+            return;
+        }
+        if (FindChartElement(source) is NasdaqRepairChart resizeChart &&
+            resizeChart.TryBeginPaneResize(e.GetPosition(resizeChart)))
+        {
+            _activeTwoPaneResizeChart = resizeChart;
             _previousOverrideCursor = Mouse.OverrideCursor;
             Mouse.OverrideCursor = Cursors.SizeNS;
             BreadthTabs.CaptureMouse();
@@ -1033,6 +1416,8 @@ public partial class BreezeWindow : ChildWindow
                     TitanicChart.ResizePane(e.GetPosition(TitanicChart));
                 else if (ReferenceEquals(_activeTwoPaneResizeChart, ZweigChart))
                     ZweigChart.ResizePane(e.GetPosition(ZweigChart));
+                else if (_activeTwoPaneResizeChart is NasdaqRepairChart resizeChart)
+                    resizeChart.ResizePane(e.GetPosition(resizeChart));
                 e.Handled = true;
                 return;
             }
@@ -1117,6 +1502,18 @@ public partial class BreezeWindow : ChildWindow
             ZweigChart.EndPaneResize();
             _layoutState.ZweigTopRatio = ZweigChart.GetPaneRatio();
         }
+        else if (ReferenceEquals(_activeTwoPaneResizeChart, NasdaqRepairChart))
+        {
+            NasdaqRepairChart.EndPaneResize();
+            (_layoutState.NasdaqRepairPriceShare, _layoutState.NasdaqRepairIssuesShare) =
+                NasdaqRepairChart.GetPaneShares();
+        }
+        else if (ReferenceEquals(_activeTwoPaneResizeChart, StockDrawdownsChart))
+        {
+            StockDrawdownsChart.EndPaneResize();
+            _layoutState.StockDrawdownsPriceShare = StockDrawdownsChart.GetPaneShares().Price;
+        }
+        if (ReferenceEquals(_activeTwoPaneResizeChart, Sp500RecoveryChart)) Sp500RecoveryChart.EndPaneResize();
         _activeTwoPaneResizeChart = null;
         Mouse.OverrideCursor = _previousOverrideCursor;
         _previousOverrideCursor = null;
@@ -1127,10 +1524,45 @@ public partial class BreezeWindow : ChildWindow
 
     private void BreadthTabsSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!ReferenceEquals(e.OriginalSource, BreadthTabs))
+        if (!ReferenceEquals(e.OriginalSource, BreadthTabs) &&
+            !ReferenceEquals(e.OriginalSource, AllBreezeTabs))
             return;
 
-        object? selectedTab = BreadthTabs.SelectedItem;
+        if (_restoringTabSelection)
+            return;
+        bool mainChanged = ReferenceEquals(e.OriginalSource, BreadthTabs);
+        bool allBreezeActive = ReferenceEquals(BreadthTabs.SelectedItem, AllBreezeTab);
+        if (mainChanged)
+        {
+            _allBreezeWasActive = false;
+            if (allBreezeActive)
+            {
+                int savedIndex = Math.Clamp(_layoutState.SelectedAllBreezeTabIndex, 0, AllBreezeTabs.Items.Count - 1);
+                _restoringTabSelection = true;
+                AllBreezeTabs.SelectedIndex = savedIndex;
+                _restoringTabSelection = false;
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+                {
+                    if (!ReferenceEquals(BreadthTabs.SelectedItem, AllBreezeTab))
+                        return;
+                    _allBreezeWasActive = true;
+                    AllBreezeTabs.SelectedIndex = savedIndex;
+                }));
+            }
+        }
+        else if (!allBreezeActive || !_allBreezeWasActive || AllBreezeTabs.SelectedIndex < 0)
+            return;
+        else
+            _layoutState.SelectedAllBreezeTabIndex = AllBreezeTabs.SelectedIndex;
+
+        object? selectedTab = SelectedAnalysisTab;
+        UpdateRecoveryActivation(selectedTab);
+        if (!_restoringTabSelection)
+        {
+            SavePersistentLayout();
+        }
+        if (ReferenceEquals(selectedTab, NasdaqRepairTab) || ReferenceEquals(selectedTab, _vxnReversalTab))
+            MoveNasdaqPage(ReferenceEquals(selectedTab, _vxnReversalTab));
         UpdateBottomNavigationForSelectedTab();
         if (ReferenceEquals(selectedTab, ContangoTab) && !_contangoInitializationStarted)
             RequestContangoInitialization();
@@ -1180,6 +1612,19 @@ public partial class BreezeWindow : ChildWindow
             {
                 ZweigChart.Refresh();
             }
+            else if (ReferenceEquals(selectedTab, NasdaqRepairTab) || ReferenceEquals(selectedTab, _vxnReversalTab))
+            {
+                NasdaqRepairChart.Refresh();
+            }
+            else if (ReferenceEquals(selectedTab, StockDrawdownsTab))
+            {
+                StockDrawdownsChart.Refresh();
+            }
+            else if (ReferenceEquals(selectedTab, Sp500RecoveryTab))
+            {
+                Sp500RecoveryChart.Refresh();
+                UpdateSp500RecoveryPanel(_cursorDate ?? _sp500PriceSeries?.Points.LastOrDefault()?.Date ?? DateTime.Today);
+            }
             // Contango controls redraw once from IsVisibleChanged. Avoid a second
             // full render every time the user returns to that tab.
         }));
@@ -1188,9 +1633,18 @@ public partial class BreezeWindow : ChildWindow
     private void UpdateBottomNavigationForSelectedTab()
     {
         bool tradingEnsemble = ReferenceEquals(BreadthTabs.SelectedItem, TradingEnsemblesTab);
+        bool nasdaqRepair = ReferenceEquals(SelectedAnalysisTab, NasdaqRepairTab) ||
+            ReferenceEquals(SelectedAnalysisTab, _vxnReversalTab) || ReferenceEquals(SelectedAnalysisTab, StockDrawdownsTab) || ReferenceEquals(SelectedAnalysisTab, Sp500RecoveryTab);
+        Grid.SetRow(CursorValuesText, nasdaqRepair ? 1 : 0);
+        Grid.SetColumnSpan(CursorValuesText, nasdaqRepair ? 1 : 2);
+        CursorValuesText.Margin = nasdaqRepair
+            ? new Thickness(0, 1, 12, 0)
+            : new Thickness(0, 0, 6, 2);
         Visibility detailVisibility = tradingEnsemble ? Visibility.Collapsed : Visibility.Visible;
         CursorValuesText.Visibility = detailVisibility;
-        CursorIndicatorsText.Visibility = detailVisibility;
+        CursorIndicatorsText.Visibility = tradingEnsemble || nasdaqRepair
+            ? Visibility.Collapsed
+            : Visibility.Visible;
         TradingCursorValuesText.Visibility = tradingEnsemble ? Visibility.Visible : Visibility.Collapsed;
         TradingPerformancePeriodControls.Visibility = tradingEnsemble ? Visibility.Visible : Visibility.Collapsed;
         VisibleBarsText.Visibility = Visibility.Visible;
@@ -1452,13 +1906,17 @@ public partial class BreezeWindow : ChildWindow
     private void ShowSp500PriceChanged(object sender, RoutedEventArgs e) =>
         SetPriceVisibility(ShowSp500Price.IsChecked == true);
 
-    private void ContangoBreadthChanged(object sender, RoutedEventArgs e) =>
+    private void ContangoBreadthChanged(object sender, RoutedEventArgs e)
+    {
         UpdateContangoBreadthOverlays();
+        RefreshContangoCursorValues();
+    }
 
     private void ContangoEmaChanged(object sender, RoutedEventArgs e)
     {
         if (ContangoSpChart is not null)
             ContangoSpChart.SetShowEmaOverlays(ContangoEma?.IsChecked == true);
+        RefreshContangoCursorValues();
     }
 
     private void SentimentOptionsChanged(object sender, RoutedEventArgs e) => ApplySentimentOptions();
@@ -1469,6 +1927,9 @@ public partial class BreezeWindow : ChildWindow
             return;
 
         var selected = new List<SentimentIndicator>();
+        if (SentimentZz1?.IsChecked == true) selected.Add(SentimentIndicator.Zz1);
+        if (SentimentZz2?.IsChecked == true) selected.Add(SentimentIndicator.Zz2);
+        if (SentimentZz3?.IsChecked == true) selected.Add(SentimentIndicator.Zz3);
         if (SentimentCnnFearGreed?.IsChecked == true) selected.Add(SentimentIndicator.CnnFearGreed);
         if (SentimentRiskMeasure?.IsChecked == true) selected.Add(SentimentIndicator.RiskMeasure);
         if (SentimentPanicEuphoria?.IsChecked == true) selected.Add(SentimentIndicator.PanicEuphoria);
@@ -1751,8 +2212,8 @@ public partial class BreezeWindow : ChildWindow
         string model = CurrentScoreModel;
         if (MarketSetupDataLoader.TryLoad(model, out MarketSetupSeries series, out string error))
         {
-            _marketSetupSeries = series;
-            MarketSetupSpChart.SetMarketSetupOverlay(series, _selectedMarketSetupRule);
+            _marketSetupSeries = AddOperationalMarketSetupValues(series);
+            MarketSetupSpChart.SetMarketSetupOverlay(_marketSetupSeries, _selectedMarketSetupRule);
         }
         else
         {
@@ -1765,11 +2226,46 @@ public partial class BreezeWindow : ChildWindow
         }
     }
 
+    private MarketSetupSeries AddOperationalMarketSetupValues(MarketSetupSeries series)
+    {
+        var repairByDate = _nasdaqRepairSeries?.Points.ToDictionary(p => p.Date.Date);
+        var vxnByDate = _vxnReversalSeries?.Points.ToDictionary(p => p.Date.Date);
+        return new MarketSetupSeries(series.Points.Select(point =>
+        {
+            var values = new Dictionary<string, double>(point.Values, StringComparer.Ordinal);
+            if (values.ContainsKey("B15"))
+                values["B15"] = repairByDate?.TryGetValue(point.Date.Date, out var repair) == true
+                    ? BreezeHoldPosition.Strategies.BreezeEventModelNew.NasdaqRepairDelayedValue(repair.ActiveStage != NasdaqRepairStage.None, repair.BarsSinceSignal) : 0;
+            if (values.ContainsKey("B16"))
+                values["B16"] = vxnByDate?.TryGetValue(point.Date.Date, out var vxn) == true ? vxn.ScoreValue : 0;
+            values["B17"] = _stockPresetResult is null ? double.NaN :
+                _stockPresetResult.Signals.ContainsKey(point.Date.Date) ? 1 : 0;
+            values["B18"] = _sp500RecoveryDays.TryGetValue(point.Date.Date, out var recovery)
+                ? string.IsNullOrEmpty(recovery.Event) ? 0 : 1 : double.NaN;
+            values["U04"] = StandardVixSettlement(point.Date.Year, point.Date.Month) == point.Date.Date ? 1 : 0;
+            return point with { Values = values };
+        }).ToArray());
+    }
+
+    private void RefreshOperationalMarketSetup()
+    {
+        if (_marketSetupSeries is not { Points.Count: > 0 }) return;
+        _marketSetupSeries = AddOperationalMarketSetupValues(_marketSetupSeries);
+        MarketSetupSpChart.SetMarketSetupOverlay(_marketSetupSeries, _selectedMarketSetupRule);
+    }
+
     private void ContangoShowVixChanged(object sender, RoutedEventArgs e)
     {
         if (ContangoSvxyChart is not null)
             ContangoSvxyChart.SetLeftPriceOverlay(
                 _vixPriceSeries, ContangoShowVix?.IsChecked == true);
+        RefreshContangoCursorValues();
+    }
+
+    private void RefreshContangoCursorValues()
+    {
+        if (_cursorDate.HasValue && ReferenceEquals(BreadthTabs?.SelectedItem, ContangoTab))
+            ApplyCursorValues(_cursorDate.Value);
     }
 
     private void OverviewBreadthChanged(object sender, RoutedEventArgs e)
@@ -1806,6 +2302,8 @@ public partial class BreezeWindow : ChildWindow
         }
 
         UpdateOverviewBreadthMode();
+        if (!_restoringTradingOptions)
+            SavePersistentLayout();
     }
 
     private void UpdateOverviewBreadthMode()
@@ -1840,7 +2338,10 @@ public partial class BreezeWindow : ChildWindow
             OverviewAtrpRow.Height = new GridLength(0.0);
         }
         _overviewAtrpLayoutVisible = showAtrp;
-        OverviewCombinedChart.SetShowEmaOverlays(!showFull && OverviewEma?.IsChecked == true);
+        bool showEma = OverviewEma?.IsChecked == true;
+        OverviewCombinedChart.SetShowEmaOverlays(!showFull && showEma);
+        foreach (BreadthChart chart in new[] { Sp50Chart, Sp100Chart, Sp200Chart, Nasdaq100Chart })
+            chart.SetShowEmaOverlays(showFull && showEma);
         if (showFull)
         {
             OverviewCombinedChart.SetOverlayBreadthSeries();
@@ -1875,8 +2376,15 @@ public partial class BreezeWindow : ChildWindow
         OverviewCombinedChart.SetLogBreadthScale(OverviewLogBreadth.IsChecked == true);
     }
 
-    private void OverviewIndicatorChanged(object sender, RoutedEventArgs e) =>
+    private void OverviewIndicatorChanged(object sender, RoutedEventArgs e)
+    {
         UpdateOverviewBreadthMode();
+        if (!_restoringTradingOptions && OverviewEma is not null)
+        {
+            _layoutState.OverviewEma = OverviewEma.IsChecked == true;
+            SavePersistentLayout();
+        }
+    }
 
     private void UpdateContangoBreadthOverlays()
     {
@@ -1898,8 +2406,12 @@ public partial class BreezeWindow : ChildWindow
     private void ShowSp500CandlesChanged(object sender, RoutedEventArgs e) =>
         SetPriceCandleMode(ShowSp500Candles.IsChecked == true);
 
-    private void OverviewLogBreadthChanged(object sender, RoutedEventArgs e) =>
+    private void OverviewLogBreadthChanged(object sender, RoutedEventArgs e)
+    {
         SetLogBreadthMode(OverviewLogBreadth.IsChecked == true);
+        if (!_restoringTradingOptions)
+            SavePersistentLayout();
+    }
 
     private void FullOhlcChanged(object sender, RoutedEventArgs e) =>
         SetBreadthCandleMode(FullOhlc.IsChecked == true);
@@ -1942,6 +2454,60 @@ public partial class BreezeWindow : ChildWindow
                 "После обновления данных нажмите Recalculate.");
     }
 
+    private static InputFreshness EvaluateNasdaqBreadthFreshness(
+        BarHistory spy,
+        BarHistory newHighs,
+        BarHistory newLows)
+    {
+        if (spy.Count == 0)
+        {
+            return new InputFreshness(
+                false,
+                "История SPY пуста; свежесть широты Nasdaq не определена.",
+                null,
+                null,
+                null);
+        }
+
+        DateTime spyDate = spy.DateTimes[^1].Date;
+        DateTime? highsDate = LatestFiniteHistoryDate(newHighs, spyDate);
+        DateTime? lowsDate = LatestFiniteHistoryDate(newLows, spyDate);
+        if (highsDate == spyDate && lowsDate == spyDate)
+        {
+            return new InputFreshness(
+                true,
+                $"Данные широты Nasdaq готовы до {spyDate:yyyy-MM-dd}.",
+                spyDate,
+                highsDate,
+                lowsDate);
+        }
+
+        string Format(DateTime? date) => date.HasValue
+            ? date.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : "нет данных";
+        return new InputFreshness(
+            false,
+            $"Данные широты Nasdaq отстают от SPY {spyDate:yyyy-MM-dd}: " +
+            $"New Highs {Format(highsDate)}; New Lows {Format(lowsDate)}. " +
+            "Зависящие от них расчёты используют последний доступный срез; " +
+            "Trading Ensemble и Contango не блокируются.",
+            spyDate,
+            highsDate,
+            lowsDate);
+    }
+
+    private static HashSet<DateTime> FiniteHistoryDates(BarHistory history)
+    {
+        var dates = new HashSet<DateTime>();
+        int count = Math.Min(history.Count, history.Close.Count);
+        for (int index = 0; index < count; index++)
+        {
+            if (double.IsFinite(history.Close[index]))
+                dates.Add(history.DateTimes[index].Date);
+        }
+        return dates;
+    }
+
     private static DateTime? LatestFiniteHistoryDate(BarHistory history, DateTime notAfter)
     {
         for (int index = Math.Min(history.Count, history.Close.Count) - 1; index >= 0; index--)
@@ -1964,13 +2530,22 @@ public partial class BreezeWindow : ChildWindow
         _tradingEnsembleDataGeneration = -1;
         _tradingEnsembles = new Dictionary<string, TradingEnsembleSeries>(StringComparer.OrdinalIgnoreCase);
         _tradingChandelierStops = new Dictionary<DateTime, IReadOnlyList<double>>();
+        _tradingChandelierStopDetails = new Dictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>>();
         _tradingChandelierExecutions = new Dictionary<DateTime, IReadOnlyList<double>>();
+        _tradingChandelierExecutionDetails = new Dictionary<DateTime, IReadOnlyList<TradingChandelierExecutionGroup>>();
+        UpdateTradingMissedStopCard(null);
         _tradingActualActivePositions = new Dictionary<DateTime, TradingActivePosition>();
+        _tradingHeldActivePositions = new Dictionary<DateTime, TradingActivePosition>();
+        _tradingScheduledActivePositions = new Dictionary<DateTime, TradingActivePosition>();
         _tradingTargetActivePositions = new Dictionary<DateTime, TradingActivePosition>();
         TradingEnsembleChart?.SetData(_tradingEnsembles, _sp500PriceSeries, _technicalIndicators);
         TradingEnsembleChart?.SetChandelierStops(_tradingChandelierStops);
+        TradingEnsembleChart?.SetChandelierStopDetails(_tradingChandelierStopDetails);
         TradingEnsembleChart?.SetChandelierExecutions(_tradingChandelierExecutions);
+        TradingEnsembleChart?.SetChandelierExecutionDetails(_tradingChandelierExecutionDetails);
         TradingEnsembleChart?.SetActualActivePositions(_tradingActualActivePositions);
+        TradingEnsembleChart?.SetHeldActivePositions(_tradingHeldActivePositions);
+        TradingEnsembleChart?.SetScheduledActivePositions(_tradingScheduledActivePositions);
         TradingEnsembleChart?.SetTargetActivePositions(_tradingTargetActivePositions);
     }
 
@@ -2239,8 +2814,14 @@ public partial class BreezeWindow : ChildWindow
             StartTradingEnsembleCalculationIfNeeded();
     }
 
-    private void TradingEnsembleOptionsChanged(object sender, RoutedEventArgs e) =>
+    private void TradingEnsembleOptionsChanged(object sender, RoutedEventArgs e)
+    {
+        if (_restoringTradingOptions || TradingShowGpuZz1 is null || TradingShowEma is null)
+            return;
+        CaptureTradingOptions();
+        SavePersistentLayout();
         ApplyTradingEnsembleOptions();
+    }
 
     private void DecreaseTradingForecastClick(object sender, RoutedEventArgs e)
     {
@@ -2318,10 +2899,17 @@ public partial class BreezeWindow : ChildWindow
         _tradingTargetActivePositions = CalculateTradingTargetActivePositions(selected, activeMode);
         _tradingChandelierStops = CalculateTradingChandelierStops(
             selected, activeMode, out _tradingChandelierExecutions,
-            out _tradingActualActivePositions);
+            out _tradingActualActivePositions, out _tradingHeldActivePositions,
+            out _tradingScheduledActivePositions,
+            out _tradingChandelierStopDetails,
+            out _tradingChandelierExecutionDetails);
         TradingEnsembleChart.SetChandelierStops(_tradingChandelierStops);
+        TradingEnsembleChart.SetChandelierStopDetails(_tradingChandelierStopDetails);
         TradingEnsembleChart.SetChandelierExecutions(_tradingChandelierExecutions);
+        TradingEnsembleChart.SetChandelierExecutionDetails(_tradingChandelierExecutionDetails);
         TradingEnsembleChart.SetActualActivePositions(_tradingActualActivePositions);
+        TradingEnsembleChart.SetHeldActivePositions(_tradingHeldActivePositions);
+        TradingEnsembleChart.SetScheduledActivePositions(_tradingScheduledActivePositions);
         TradingEnsembleChart.SetTargetActivePositions(_tradingTargetActivePositions);
         UpdateTradingAnalysis(selected);
         UpdateTradingAnalysisTitle(selected, activeMode);
@@ -2353,18 +2941,31 @@ public partial class BreezeWindow : ChildWindow
 
     private void UpdateTradingCursorValues(DateTime date)
     {
+        UpdateTradingMissedStopCard(date);
         if (TradingCursorValuesText is null || TradingShowGpuZz1 is null)
             return;
 
         TradingCursorValuesText.Inlines.Clear();
         TradingCursorValuesText.Inlines.Add(new Run($"{date:yyyy-MM-dd}   "));
-        string activeText = _tradingActualActivePositions.TryGetValue(date.Date,
-                out TradingActivePosition actualPosition)
-            ? actualPosition.Percentage.ToString("0.#", CultureInfo.InvariantCulture) + "%"
-            : "—";
-        TradingCursorValuesText.Inlines.Add(new Run($"Active {activeText}   ")
+        TradingActiveMode activeMode = SelectedTradingActiveMode();
+        _tradingActualActivePositions.TryGetValue(date.Date, out TradingActivePosition actualPosition);
+        bool hasActual = _tradingActualActivePositions.ContainsKey(date.Date);
+        _tradingTargetActivePositions.TryGetValue(date.Date, out TradingActivePosition targetPosition);
+        bool hasTarget = _tradingTargetActivePositions.ContainsKey(date.Date);
+        string activeLabel = activeMode == BreezeVL.TradingActiveMode.IndependentDeciles
+            ? "Активные децели"
+            : "Активные ансамбли";
+        string FormatPosition(TradingActivePosition position) =>
+            $"{position.Value:0} ({position.Percentage:0.0}%)";
+        TradingCursorValuesText.Inlines.Add(new Run(
+            $"{activeLabel} {(hasActual ? FormatPosition(actualPosition) : "—")}   ")
         {
             Foreground = Brushes.DarkBlue
+        });
+        TradingCursorValuesText.Inlines.Add(new Run(
+            $"{activeLabel} без люстры {(hasTarget ? FormatPosition(targetPosition) : "—")}   ")
+        {
+            Foreground = Brushes.DarkOrange
         });
         double? stop = TradingStopAt(date);
         TradingCursorValuesText.Inlines.Add(new Run($"Stop {(stop.HasValue ? stop.Value.ToString("0.00", CultureInfo.InvariantCulture) : "—")}   ")
@@ -2392,6 +2993,17 @@ public partial class BreezeWindow : ChildWindow
 
     }
 
+    private void UpdateTradingMissedStopCard(DateTime? date)
+    {
+        if (TradingMissedStopCard is null)
+            return;
+
+        bool show = date.HasValue &&
+            _tradingChandelierExecutionDetails.TryGetValue(date.Value.Date, out var groups) &&
+            groups.Any(group => group.Executions.Count > 0);
+        TradingMissedStopCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private static string TradingActiveLabel(TradingActiveMode mode) => mode switch
     {
         BreezeVL.TradingActiveMode.ProportionalEnsembles => "Active Ensembles",
@@ -2406,10 +3018,7 @@ public partial class BreezeWindow : ChildWindow
         if (packages.Count == 0) return null;
         double total = packages.Sum(item => TradingDesiredQuantity(item.Point, mode, item.ModelCount));
         double percentage = total * 100.0 / (packages.Count * 10.0);
-        double value = mode == BreezeVL.TradingActiveMode.IndependentDeciles
-            ? total
-            : total / packages.Count;
-        return (value, percentage);
+        return (total, percentage);
     }
 
     private IReadOnlyDictionary<DateTime, TradingActivePosition> CalculateTradingTargetActivePositions(
@@ -2422,15 +3031,6 @@ public partial class BreezeWindow : ChildWindow
             .ToArray();
         if (available.Length == 0)
             return new Dictionary<DateTime, TradingActivePosition>();
-
-        DateTime[] priceDates = _sp500PriceSeries?.Points
-            .Select(point => point.Date.Date)
-            .Distinct()
-            .OrderBy(date => date)
-            .ToArray() ?? [];
-        var nextPriceDate = new Dictionary<DateTime, DateTime>();
-        for (int index = 0; index + 1 < priceDates.Length; index++)
-            nextPriceDate[priceDates[index]] = priceDates[index + 1];
 
         var positions = new Dictionary<DateTime, TradingActivePosition>();
         foreach (DateTime signalDate in available
@@ -2446,36 +3046,25 @@ public partial class BreezeWindow : ChildWindow
             (double Value, double Percentage)? metrics = TradingActiveMetrics(packages, mode);
             if (metrics.HasValue)
             {
-                DateTime executionDate = nextPriceDate.TryGetValue(signalDate, out DateTime nextDate)
-                    ? nextDate
-                    : NextTradingTargetDate(available, signalDate);
-                positions[executionDate] = new TradingActivePosition(
+                // Keep the orange diagnostic line on the bar whose close
+                // produced the signal.  Actual execution remains next-bar in
+                // TradingChandelierSimulation; only the chart date changes.
+                positions[signalDate] = new TradingActivePosition(
                     metrics.Value.Value, metrics.Value.Percentage);
             }
         }
         return positions;
     }
 
-    private static DateTime NextTradingTargetDate(
-        IReadOnlyList<TradingEnsembleSeries> available,
-        DateTime signalDate)
-    {
-        DateTime? forecastDate = available
-            .SelectMany(series => series.Forecasts)
-            .Where(point => point.IsNextBar && point.Date.Date > signalDate.Date)
-            .Select(point => (DateTime?)point.Date.Date)
-            .Min();
-        if (forecastDate.HasValue)
-            return forecastDate.Value;
-        DateTime next = signalDate.Date.AddDays(1);
-        while (next.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
-            next = next.AddDays(1);
-        return next;
-    }
-
     private void UpdateTradingAnalysisTitle(IReadOnlyList<string> selected, TradingActiveMode mode)
     {
         if (TradingAnalysisTitle is null) return;
+        TradingAnalysisTitle.Inlines.Clear();
+        TradingAnalysisTitle.Inlines.Add(new Run("Состояние активных ансамблей")
+        {
+            FontWeight = FontWeights.SemiBold,
+            FontSize = 13
+        });
         var available = selected
             .Where(_tradingEnsembles.ContainsKey)
             .Select(key => _tradingEnsembles[key])
@@ -2483,24 +3072,128 @@ public partial class BreezeWindow : ChildWindow
             .ToArray();
         if (available.Length == 0)
         {
-            TradingAnalysisTitle.Text = "Активные ансамбли: Last — · Stop —";
+            TradingAnalysisTitle.Inlines.Add(new LineBreak());
+            TradingAnalysisTitle.Inlines.Add(new Run("Действующие Stop: —"));
             return;
         }
         DateTime lastDate = available.Max(series => series.Points[^1].Date.Date);
-        var points = available
-            .Select(series => (Point: FindTradingPoint(series, lastDate), series.ModelCount))
-            .Where(item => item.Point is not null)
-            .Select(item => (item.Point!, item.ModelCount))
-            .ToList();
-        TradingActivePosition? held = _tradingActualActivePositions.TryGetValue(lastDate,
-            out TradingActivePosition actualPosition) ? actualPosition : null;
-        double? stop = TradingLatestStop(lastDate);
-        string stopText = stop.HasValue ? stop.Value.ToString("0.00", CultureInfo.InvariantCulture) : "—";
-        string heldText = held.HasValue
-            ? held.Value.Percentage.ToString("0.0", CultureInfo.InvariantCulture) + "%"
-            : "—";
-        TradingAnalysisTitle.Text = $"Активные ансамбли: Last {heldText} · Stop {stopText}";
+        DateTime? planDate = TradingActiveStopPlanDate(lastDate, _tradingChandelierStopDetails.Keys);
+        if (planDate.HasValue &&
+            _tradingChandelierStopDetails.TryGetValue(planDate.Value.Date,
+                out IReadOnlyList<TradingChandelierStopGroup>? groups))
+        {
+            TradingAnalysisTitle.Inlines.Add(new LineBreak());
+            var levels = groups
+                .SelectMany(group => group.Stops
+                    .Where(double.IsFinite)
+                    .GroupBy(value => Math.Round(value, 2, MidpointRounding.AwayFromZero))
+                    .Select(level => (group.PackageKey, Level: level.Key, Count: level.Count())))
+                .OrderByDescending(item => item.Level)
+                .ThenBy(item => TradingPackageOrder(item.PackageKey))
+                .ToArray();
+            TradingAnalysisTitle.Inlines.Add(new Run($"Действующие Stop · {planDate:yyyy-MM-dd}")
+            {
+                FontWeight = FontWeights.SemiBold
+            });
+            if (levels.Length > 0)
+            {
+                TradingAnalysisTitle.Inlines.Add(new LineBreak());
+                TradingAnalysisTitle.Inlines.Add(new Run($"Верхняя точка: {levels[0].Level:N2}"));
+                foreach ((string packageKey, double level, int count) in levels)
+                {
+                    TradingAnalysisTitle.Inlines.Add(new LineBreak());
+                    TradingAnalysisTitle.Inlines.Add(new Run(TradingEnsembleChart.StopPackageLabel(packageKey))
+                    {
+                        Foreground = TradingEnsembleChart.PackageBrush(packageKey),
+                        FontWeight = FontWeights.SemiBold
+                    });
+                    TradingAnalysisTitle.Inlines.Add(new Run($": {level:N2} × {count}"));
+                }
+            }
+        }
+        else
+        {
+            TradingAnalysisTitle.Inlines.Add(new LineBreak());
+            TradingAnalysisTitle.Inlines.Add(new Run("Действующие Stop: —"));
+        }
+
+        DateTime? signalDate = TradingPositionPlanSignalDate(lastDate,
+            _tradingHeldActivePositions.Keys, _tradingScheduledActivePositions.Keys);
+        if (!signalDate.HasValue ||
+            !_tradingHeldActivePositions.TryGetValue(signalDate.Value.Date,
+                out TradingActivePosition carried) ||
+            !_tradingScheduledActivePositions.TryGetValue(signalDate.Value.Date,
+                out TradingActivePosition scheduled))
+            return;
+
+        double buy = Math.Max(0.0, scheduled.Value - carried.Value);
+        TradingAnalysisTitle.Inlines.Add(new LineBreak());
+        TradingAnalysisTitle.Inlines.Add(new Run(
+            $"Перенесено с прошлой сессии: {FormatTradingLots(carried.Value)} ({TruncateTradingPercentage(carried.Percentage)}%)"));
+        TradingAnalysisTitle.Inlines.Add(new LineBreak());
+        TradingAnalysisTitle.Inlines.Add(new Run(buy > 0.0000001
+            ? $"Купить на открытии: +{FormatTradingLots(buy)}"
+            : "Покупка на открытии: не требуется"));
+        TradingAnalysisTitle.Inlines.Add(new LineBreak());
+        TradingAnalysisTitle.Inlines.Add(new Run(
+            $"Цель после открытия: {FormatTradingLots(scheduled.Value)} ({TruncateTradingPercentage(scheduled.Percentage)}%)")
+        {
+            FontWeight = FontWeights.SemiBold
+        });
+        if (buy > 0.0000001)
+        {
+            TradingAnalysisTitle.Inlines.Add(new LineBreak());
+            TradingAnalysisTitle.Inlines.Add(new Run(
+                "Для новых лотов Stop будет рассчитан после закрытия бара"));
+        }
     }
+
+    internal static DateTime? TradingActiveStopPlanDate(DateTime lastSignalDate,
+        IEnumerable<DateTime> stopDates) =>
+        stopDates
+            .Where(date => date.Date > lastSignalDate.Date)
+            .OrderByDescending(date => date)
+            .Cast<DateTime?>()
+            .FirstOrDefault();
+
+    internal static DateTime? TradingPositionPlanSignalDate(DateTime lastSignalDate,
+        IEnumerable<DateTime> heldDates, IEnumerable<DateTime> scheduledDates)
+    {
+        var scheduled = scheduledDates.Select(date => date.Date).ToHashSet();
+        return heldDates
+            .Where(date => date.Date <= lastSignalDate.Date && scheduled.Contains(date.Date))
+            .OrderByDescending(date => date)
+            .Cast<DateTime?>()
+            .FirstOrDefault();
+    }
+
+    private static int TradingPackageOrder(string key) => key switch
+    {
+        "GPU-ZZ1" => 0,
+        "GPU-ZZ2" => 1,
+        "GPU-ZZ3" => 2,
+        "Torch-ZZ1" => 3,
+        "Torch-ZZ2" => 4,
+        "Torch-ZZ1-Jordan" => 5,
+        "Torch-ZZ2-Jordan" => 6,
+        "Encog-ZZ1" => 7,
+        "Encog-ZZ2" => 8,
+        _ => int.MaxValue
+    };
+
+    private static string FormatTradingLots(double value)
+    {
+        string number = Math.Abs(value - Math.Round(value)) < 0.0000001
+            ? Math.Round(value).ToString("0", CultureInfo.InvariantCulture)
+            : value.ToString("0.0", CultureInfo.InvariantCulture);
+        int rounded = (int)Math.Round(Math.Abs(value), MidpointRounding.AwayFromZero);
+        return $"{number} {RussianCountWord(rounded, "лот", "лота", "лотов")}";
+    }
+
+    private static int TruncateTradingPercentage(double percentage) =>
+        double.IsFinite(percentage)
+            ? (int)Math.Truncate(Math.Clamp(percentage, 0.0, 100.0))
+            : 0;
 
     private double? TradingStopAt(DateTime date)
     {
@@ -2526,17 +3219,29 @@ public partial class BreezeWindow : ChildWindow
     private IReadOnlyDictionary<DateTime, IReadOnlyList<double>> CalculateTradingChandelierStops(
         IReadOnlyList<string> selected, TradingActiveMode activeMode,
         out IReadOnlyDictionary<DateTime, IReadOnlyList<double>> executions,
-        out IReadOnlyDictionary<DateTime, TradingActivePosition> activePositions)
+        out IReadOnlyDictionary<DateTime, TradingActivePosition> activePositions,
+        out IReadOnlyDictionary<DateTime, TradingActivePosition> heldPositions,
+        out IReadOnlyDictionary<DateTime, TradingActivePosition> scheduledPositions,
+        out IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>> stopDetails,
+        out IReadOnlyDictionary<DateTime, IReadOnlyList<TradingChandelierExecutionGroup>> executionDetails)
     {
         if (_sp500PriceSeries?.Points is not { Count: > 2 } prices)
         {
             executions = new Dictionary<DateTime, IReadOnlyList<double>>();
             activePositions = new Dictionary<DateTime, TradingActivePosition>();
+            heldPositions = new Dictionary<DateTime, TradingActivePosition>();
+            scheduledPositions = new Dictionary<DateTime, TradingActivePosition>();
+            stopDetails = new Dictionary<DateTime, IReadOnlyList<TradingChandelierStopGroup>>();
+            executionDetails = new Dictionary<DateTime, IReadOnlyList<TradingChandelierExecutionGroup>>();
             return new Dictionary<DateTime, IReadOnlyList<double>>();
         }
         var combined = new Dictionary<DateTime, List<double>>();
+        var detailed = new Dictionary<DateTime, List<TradingChandelierStopGroup>>();
+        var detailedExecutions = new Dictionary<DateTime, List<TradingChandelierExecutionGroup>>();
         var combinedExecutions = new Dictionary<DateTime, List<double>>();
         var combinedHeldQuantities = new Dictionary<DateTime, List<int>>();
+        var combinedChandelierPositions = new Dictionary<DateTime, List<int>>();
+        var combinedProtectedTargets = new Dictionary<DateTime, List<int>>();
         foreach (string key in selected)
         {
             if (!_tradingEnsembles.TryGetValue(key, out TradingEnsembleSeries? series) ||
@@ -2552,9 +3257,16 @@ public partial class BreezeWindow : ChildWindow
                 prices, series, startIndex, endIndex, activeMode, TradingEfficiencyStartingCapital);
             foreach ((DateTime date, IReadOnlyList<double> stops) in result.StopsByDate)
             {
+                double[] finiteStops = stops.Where(double.IsFinite).ToArray();
                 if (!combined.TryGetValue(date, out List<double>? target))
                     combined[date] = target = [];
-                target.AddRange(stops.Where(double.IsFinite));
+                target.AddRange(finiteStops);
+                if (finiteStops.Length > 0)
+                {
+                    if (!detailed.TryGetValue(date, out List<TradingChandelierStopGroup>? groups))
+                        detailed[date] = groups = [];
+                    groups.Add(new TradingChandelierStopGroup(key, finiteStops));
+                }
             }
             foreach ((DateTime date, IReadOnlyList<double> fills) in result.ExecutedStopsByDate)
             {
@@ -2562,35 +3274,86 @@ public partial class BreezeWindow : ChildWindow
                     combinedExecutions[date] = target = [];
                 target.AddRange(fills.Where(double.IsFinite));
             }
+            foreach ((DateTime date, IReadOnlyList<TradingChandelierExecution> fills) in result.ExecutionDetailsByDate)
+            {
+                TradingChandelierExecution[] finite = fills
+                    .Where(item => double.IsFinite(item.StopLevel) && double.IsFinite(item.ExecutionPrice))
+                    .ToArray();
+                if (finite.Length == 0)
+                    continue;
+                if (!detailedExecutions.TryGetValue(date, out List<TradingChandelierExecutionGroup>? groups))
+                    detailedExecutions[date] = groups = [];
+                groups.Add(new TradingChandelierExecutionGroup(key, finite));
+            }
             foreach ((DateTime date, int quantity) in result.HeldQuantityByDate)
             {
                 if (!combinedHeldQuantities.TryGetValue(date, out List<int>? target))
                     combinedHeldQuantities[date] = target = [];
                 target.Add(Math.Clamp(quantity, 0, 10));
             }
+            int lastStopIndex = int.MinValue;
+            var pointsByDate = series.Points.ToDictionary(point => point.Date.Date);
+            for (int index = startIndex; index <= endIndex; index++)
+            {
+                DateTime date = prices[index].Date.Date;
+                if (result.ExecutionDetailsByDate.ContainsKey(date))
+                    lastStopIndex = index;
+                if (!pointsByDate.TryGetValue(date, out TradingEnsemblePoint? point) ||
+                    !result.HeldQuantityByDate.TryGetValue(date, out int held))
+                    continue;
+                int desired = TradingDesiredQuantity(point, activeMode, series.ModelCount);
+                bool frozenAfterStop = lastStopIndex != int.MinValue &&
+                    index - lastStopIndex <= TradingChandelierSimulation.ReentryDelayBars &&
+                    desired > held;
+                int display = frozenAfterStop ? held : desired;
+                if (!combinedChandelierPositions.TryGetValue(date, out List<int>? target))
+                    combinedChandelierPositions[date] = target = [];
+                target.Add(Math.Clamp(display, 0, 10));
+            }
+            foreach ((DateTime date, int quantity) in result.ProtectedTargetBySignalDate)
+            {
+                if (!combinedProtectedTargets.TryGetValue(date, out List<int>? target))
+                    combinedProtectedTargets[date] = target = [];
+                target.Add(Math.Clamp(quantity, 0, 10));
+            }
             if (result.NextBarStops.Count > 0)
             {
                 DateTime nextDate = NextTradingDate(series, prices, endIndex, lastDate);
+                double[] finiteStops = result.NextBarStops.Where(double.IsFinite).ToArray();
                 if (!combined.TryGetValue(nextDate, out List<double>? target))
                     combined[nextDate] = target = [];
-                target.AddRange(result.NextBarStops.Where(double.IsFinite));
+                target.AddRange(finiteStops);
+                if (finiteStops.Length > 0)
+                {
+                    if (!detailed.TryGetValue(nextDate, out List<TradingChandelierStopGroup>? groups))
+                        detailed[nextDate] = groups = [];
+                    groups.Add(new TradingChandelierStopGroup(key, finiteStops));
+                }
             }
         }
         // The simulator keeps every position-level chandelier for profit accounting.
         // The chart needs only the highest (closest protective) level for each date.
         // Collapsing here prevents navigation from creating one marker per open lot.
         executions = CollapseMaximumTradingLevels(combinedExecutions);
-        activePositions = combinedHeldQuantities.ToDictionary(item => item.Key, item =>
+        static IReadOnlyDictionary<DateTime, TradingActivePosition> ToActivePositions(
+            IReadOnlyDictionary<DateTime, List<int>> source, TradingActiveMode mode) =>
+            source.ToDictionary(item => item.Key, item =>
         {
             double total = item.Value.Sum();
             double percentage = item.Value.Count == 0
                 ? double.NaN
                 : total * 100.0 / (item.Value.Count * 10.0);
-            double value = activeMode == BreezeVL.TradingActiveMode.IndependentDeciles
-                ? total
-                : total / item.Value.Count;
-            return new TradingActivePosition(value, percentage);
+            return new TradingActivePosition(total, percentage);
         });
+        activePositions = ToActivePositions(combinedChandelierPositions, activeMode);
+        heldPositions = ToActivePositions(combinedHeldQuantities, activeMode);
+        scheduledPositions = ToActivePositions(combinedProtectedTargets, activeMode);
+        stopDetails = detailed.ToDictionary(
+            item => item.Key,
+            item => (IReadOnlyList<TradingChandelierStopGroup>)item.Value.ToArray());
+        executionDetails = detailedExecutions.ToDictionary(
+            item => item.Key,
+            item => (IReadOnlyList<TradingChandelierExecutionGroup>)item.Value.ToArray());
         return CollapseMaximumTradingLevels(combined);
     }
 
@@ -2605,6 +3368,8 @@ public partial class BreezeWindow : ChildWindow
             return forecastDate.Value;
         if (endIndex + 1 < prices.Count && prices[endIndex + 1].Date.Date > lastDate.Date)
             return prices[endIndex + 1].Date.Date;
+        if (series.NextSessionDate is DateTime nextSession && nextSession > lastDate.Date)
+            return nextSession;
         DateTime next = lastDate.Date.AddDays(1);
         while (next.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
             next = next.AddDays(1);
@@ -2659,19 +3424,14 @@ public partial class BreezeWindow : ChildWindow
         }
 
         var report = new StringBuilder();
+        TradingActiveMode activeMode = SelectedTradingActiveMode();
+        Border sensitivityCard = BuildTradingSensitivityCard(selected, activeMode, out string sensitivityReport);
+        TradingAnalysisCards.Children.Add(sensitivityCard);
+        report.AppendLine(sensitivityReport).AppendLine();
         foreach (IGrouping<string, string> group in selected.GroupBy(TradingGroupKey))
         {
             string[] keys = group.ToArray();
-            DateTime[] dates = keys
-                .Select(key => _tradingEnsembles.TryGetValue(key, out TradingEnsembleSeries? series)
-                    ? series.Points.LastOrDefault()?.Date.Date
-                    : null)
-                .Where(date => date.HasValue)
-                .Select(date => date!.Value)
-                .ToArray();
-            DateTime? groupDate = dates.Length == 0 ? null : dates.Max();
-            string heading = TradingGroupName(group.Key) +
-                (groupDate.HasValue ? $" · {groupDate:yyyy-MM-dd}" : string.Empty);
+            string heading = TradingGroupName(group.Key);
 
             var contents = new StackPanel();
             contents.Children.Add(new TextBlock
@@ -2692,7 +3452,7 @@ public partial class BreezeWindow : ChildWindow
                     .AppendLine(TradingTargetDescription(key));
                 entry.Append("  Состав: ");
                 if (series is not null)
-                    AppendArchitectureCounts(entry, series.ArchitectureCounts);
+                    AppendModelComposition(entry, series);
                 else
                     entry.Append("ожидается анализ пакета");
                 TradingEnsemblePoint? lastPoint = series?.Points.LastOrDefault(point =>
@@ -2748,7 +3508,6 @@ public partial class BreezeWindow : ChildWindow
             report.AppendLine();
         }
 
-        TradingActiveMode activeMode = SelectedTradingActiveMode();
         TradingEfficiencyReport? efficiency = CalculateTradingEfficiency(selected, activeMode);
         if (efficiency is not null)
         {
@@ -2756,6 +3515,231 @@ public partial class BreezeWindow : ChildWindow
             AppendTradingEfficiencyReport(report, efficiency, activeMode);
         }
         _tradingAnalysisReportText = report.ToString().TrimEnd();
+    }
+
+    private Border BuildTradingSensitivityCard(
+        IReadOnlyList<string> selected,
+        TradingActiveMode activeMode,
+        out string reportText)
+    {
+        string[] scenarioLabels = ["−2%", "−1%", "0%", "+1%", "+2%"];
+        var changedItems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var added = new int[scenarioLabels.Length];
+        var removed = new int[scenarioLabels.Length];
+        int evaluated = 0;
+        foreach (string key in selected)
+        {
+            if (!_tradingEnsembles.TryGetValue(key, out TradingEnsembleSeries? series))
+                continue;
+            TradingEnsemblePoint? current = series.Points
+                .LastOrDefault(point => double.IsFinite(point.EnsemblePercent));
+            TradingForecastPoint? future = series.Forecasts
+                .Where(point => point.IsNextBar)
+                .OrderByDescending(point => point.Date)
+                .FirstOrDefault();
+            if (current is null || future is null)
+                continue;
+
+            if (activeMode == BreezeVL.TradingActiveMode.IndependentDeciles)
+            {
+                if (future.ScenarioDeciles is null)
+                    continue;
+                for (int decile = 0; decile < Math.Min(10, current.Deciles.Count); decile++)
+                {
+                    double currentValue = current.Deciles[decile];
+                    if (!double.IsFinite(currentValue))
+                        continue;
+                    bool currentActive = currentValue >= TradingEnsembleChart.BaseClassificationThreshold;
+                    bool hasForecast = false;
+                    for (int scenario = 0;
+                         scenario < Math.Min(scenarioLabels.Length, future.ScenarioDeciles.Count);
+                         scenario++)
+                    {
+                        IReadOnlyList<double> scenarioDeciles = future.ScenarioDeciles[scenario];
+                        if (decile >= scenarioDeciles.Count || !double.IsFinite(scenarioDeciles[decile]))
+                            continue;
+                        hasForecast = true;
+                        bool forecastActive = scenarioDeciles[decile] >=
+                                              TradingEnsembleChart.BaseClassificationThreshold;
+                        if (forecastActive == currentActive)
+                            continue;
+                        changedItems.Add($"{key}:D{decile + 1}");
+                        if (forecastActive)
+                            added[scenario]++;
+                        else
+                            removed[scenario]++;
+                    }
+                    if (!hasForecast)
+                        continue;
+                    evaluated++;
+                }
+            }
+            else
+            {
+                evaluated++;
+                int currentQuantity = TradingDesiredQuantity(current, activeMode, series.ModelCount);
+                for (int scenario = 0;
+                     scenario < Math.Min(scenarioLabels.Length, future.ScenarioPercentages.Count);
+                     scenario++)
+                {
+                    double forecast = future.ScenarioPercentages[scenario];
+                    if (!double.IsFinite(forecast))
+                        continue;
+                    var forecastPoint = new TradingEnsemblePoint(
+                        future.Date, forecast, Array.Empty<double>());
+                    int forecastQuantity = TradingDesiredQuantity(
+                        forecastPoint, activeMode, series.ModelCount);
+                    if (forecastQuantity == currentQuantity)
+                        continue;
+                    changedItems.Add(key);
+                    int magnitude = activeMode == BreezeVL.TradingActiveMode.QuantumEnsembles
+                        ? 1
+                        : Math.Abs(forecastQuantity - currentQuantity);
+                    if (forecastQuantity > currentQuantity)
+                        added[scenario] += magnitude;
+                    else
+                        removed[scenario] += magnitude;
+                }
+            }
+        }
+
+        string modeName = activeMode switch
+        {
+            BreezeVL.TradingActiveMode.ProportionalEnsembles => "ансамблей 0–10",
+            BreezeVL.TradingActiveMode.QuantumEnsembles => "ансамблей 0/10",
+            _ => "активных децилей"
+        };
+        string itemName = activeMode == BreezeVL.TradingActiveMode.IndependentDeciles
+            ? "децилей"
+            : "ансамблей";
+        int total = activeMode == BreezeVL.TradingActiveMode.IndependentDeciles
+            ? selected.Count * 10
+            : selected.Count;
+        string title = $"Изменения {modeName} на следующую сессию";
+        var panel = new StackPanel();
+        if (changedItems.Count == 0)
+        {
+            string none = title + " не предполагаются";
+            panel.Children.Add(new TextBlock
+            {
+                Text = none,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(38, 53, 68)),
+                TextWrapping = TextWrapping.Wrap
+            });
+            string checkedText = evaluated == total
+                ? $"Проверено {itemName}: {evaluated}"
+                : $"Прогноз доступен для {evaluated} из {total} {itemName}";
+            panel.Children.Add(new TextBlock
+            {
+                Text = checkedText + ". Сценарии SPY: −2%, −1%, 0%, +1%, +2%.",
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromRgb(83, 93, 103)),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 5, 0, 0)
+            });
+            reportText = none + ".\n" + checkedText + ".";
+        }
+        else
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(38, 53, 68)),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 5)
+            });
+            double percentage = total == 0 ? 0.0 : changedItems.Count * 100.0 / total;
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"Могут изменить состояние: {changedItems.Count} из {total} " +
+                       $"({percentage.ToString("0.0", CultureInfo.GetCultureInfo("ru-RU"))}%)",
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromRgb(83, 93, 103)),
+                Margin = new Thickness(0, 0, 0, 5),
+                TextWrapping = TextWrapping.Wrap
+            });
+
+            var table = new Grid();
+            table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star) });
+            table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.8, GridUnitType.Star) });
+            table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.8, GridUnitType.Star) });
+            table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.65, GridUnitType.Star) });
+            AddSensitivityAggregateRow(table, 0, "Сценарий SPY", "Добавится", "Уберётся", "Итог", true);
+            for (int scenario = 0; scenario < scenarioLabels.Length; scenario++)
+            {
+                int net = added[scenario] - removed[scenario];
+                AddSensitivityAggregateRow(table, scenario + 1, scenarioLabels[scenario],
+                    added[scenario].ToString(CultureInfo.InvariantCulture),
+                    removed[scenario].ToString(CultureInfo.InvariantCulture),
+                    net > 0 ? $"+{net}" : net.ToString(CultureInfo.InvariantCulture), false);
+            }
+            panel.Children.Add(table);
+
+            var text = new StringBuilder()
+                .AppendLine(title)
+                .AppendLine($"Могут изменить состояние: {changedItems.Count} из {total} " +
+                            $"({percentage.ToString("0.0", CultureInfo.GetCultureInfo("ru-RU"))}%)");
+            for (int scenario = 0; scenario < scenarioLabels.Length; scenario++)
+            {
+                int net = added[scenario] - removed[scenario];
+                text.AppendLine($"{scenarioLabels[scenario]}: добавится {added[scenario]}; " +
+                                $"уберётся {removed[scenario]}; итог {(net > 0 ? "+" : "")}{net}");
+            }
+            reportText = text.ToString().TrimEnd();
+        }
+
+        return new Border
+        {
+            Background = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(168, 213, 162)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(9, 7, 9, 7),
+            Margin = new Thickness(0, 0, 0, 9),
+            Child = panel
+        };
+    }
+
+    private static void AddSensitivityAggregateRow(
+        Grid table,
+        int row,
+        string scenario,
+        string added,
+        string removed,
+        string net,
+        bool header)
+    {
+        table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        string[] values = [scenario, added, removed, net];
+        for (int column = 0; column < values.Length; column++)
+        {
+            Brush foreground = header
+                ? new SolidColorBrush(Color.FromRgb(38, 53, 68))
+                : column == 1 && added != "0"
+                    ? new SolidColorBrush(Color.FromRgb(35, 130, 65))
+                    : column == 2 && removed != "0"
+                        ? new SolidColorBrush(Color.FromRgb(180, 55, 50))
+                        : column == 3 && net.StartsWith('+')
+                            ? new SolidColorBrush(Color.FromRgb(35, 130, 65))
+                            : column == 3 && net.StartsWith('-')
+                                ? new SolidColorBrush(Color.FromRgb(180, 55, 50))
+                                : new SolidColorBrush(Color.FromRgb(48, 58, 68));
+            var cell = new TextBlock
+            {
+                Text = values[column],
+                FontSize = 10,
+                FontWeight = header || column == 0 ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = foreground,
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = column == 0 ? TextAlignment.Left : TextAlignment.Right,
+                Margin = new Thickness(column == 0 ? 0 : 5, 1, 0, 2)
+            };
+            Grid.SetRow(cell, row);
+            Grid.SetColumn(cell, column);
+            table.Children.Add(cell);
+        }
     }
 
     private Border BuildTradingEfficiencyCard(TradingEfficiencyReport efficiency, TradingActiveMode activeMode)
@@ -2794,19 +3778,22 @@ public partial class BreezeWindow : ChildWindow
             Margin = new Thickness(0, -2, 0, 5)
         });
         var table = new Grid();
-        table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.55, GridUnitType.Star) });
+        table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
+        table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.75, GridUnitType.Star) });
         table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.8, GridUnitType.Star) });
         table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.9, GridUnitType.Star) });
-        AddEfficiencyRow(table, 0, "Ансамбль", "Профит, весь период",
+        AddEfficiencyRow(table, 0, "Ансамбль", "Профит*", "Профит с люстрой*",
             $"Str%, {_tradingPerformanceBars} баров", true);
         int row = 1;
         foreach (TradingEfficiencyRow item in efficiency.Rows)
             AddEfficiencyRow(table, row++, TradingEfficiencyLabel(item.Key),
-                FormatRelativeEfficiency(item.FullPeriod), FormatRelativeEfficiency(item.RecentPerformance), false);
+                FormatRelativeEfficiency(item.Profit),
+                FormatRelativeEfficiency(item.ChandelierProfit),
+                FormatRelativeEfficiency(item.RecentPerformance), false);
         panel.Children.Add(table);
         panel.Children.Add(new TextBlock
         {
-            Text = $"Период: {efficiency.FullStart:yyyy-MM-dd} — {efficiency.FullEnd:yyyy-MM-dd}\n" +
+            Text = $"* Период: {efficiency.FullStart:yyyy-MM-dd} — {efficiency.FullEnd:yyyy-MM-dd}\n" +
                    $"Последние {_tradingPerformanceBars} торговых баров: " +
                    $"{efficiency.RecentStart:yyyy-MM-dd} — {efficiency.RecentEnd:yyyy-MM-dd}",
             FontSize = 11,
@@ -2825,10 +3812,12 @@ public partial class BreezeWindow : ChildWindow
         };
     }
 
-    private static void AddEfficiencyRow(Grid table, int row, string name, string full, string recent, bool header)
+    private static void AddEfficiencyRow(
+        Grid table, int row, string name, string profit, string chandelierProfit,
+        string recent, bool header)
     {
         table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        string[] values = [name, full, recent];
+        string[] values = [name, profit, chandelierProfit, recent];
         for (int column = 0; column < values.Length; column++)
         {
             var cell = new TextBlock
@@ -2878,7 +3867,10 @@ public partial class BreezeWindow : ChildWindow
                 recentPerformance = calculated;
             else if (_tradingPerformanceBars == 125)
                 recentPerformance = series.Last125BenchmarkPercent;
-            rows.Add(new TradingEfficiencyRow(key,
+            rows.Add(new TradingEfficiencyRow(
+                key,
+                CalculateModeProfitWithoutChandelierPercent(
+                    prices, series, fullStartIndex, endIndex, activeMode),
                 CalculateModeProfitPercent(prices, series, fullStartIndex, endIndex, activeMode),
                 recentPerformance));
         }
@@ -2898,6 +3890,38 @@ public partial class BreezeWindow : ChildWindow
             return double.NaN;
         return TradingChandelierSimulation.Run(prices, series, startIndex, endIndex,
             activeMode, TradingEfficiencyStartingCapital).ProfitPercent;
+    }
+
+    internal static double CalculateModeProfitWithoutChandelierPercent(
+        IReadOnlyList<PricePoint> prices,
+        TradingEnsembleSeries series,
+        int startIndex,
+        int endIndex,
+        TradingActiveMode activeMode)
+    {
+        if (startIndex < 0 || endIndex <= startIndex || endIndex >= prices.Count)
+            return double.NaN;
+        var signals = series.Points.ToDictionary(point => point.Date.Date);
+        int held = 0;
+        int? pendingTarget = null;
+        double cash = 0.0;
+        for (int index = startIndex; index <= endIndex; index++)
+        {
+            PricePoint bar = prices[index];
+            if (!(bar.Open > 0) || !(bar.Close > 0) ||
+                !double.IsFinite(bar.Open) || !double.IsFinite(bar.Close) ||
+                !signals.TryGetValue(bar.Date.Date, out TradingEnsemblePoint? point))
+                return double.NaN;
+            if (pendingTarget.HasValue)
+            {
+                int target = Math.Clamp(pendingTarget.Value, 0, 10);
+                cash += (held - target) * bar.Open;
+                held = target;
+            }
+            pendingTarget = TradingDesiredQuantity(point, activeMode, series.ModelCount);
+        }
+        return (cash + held * prices[endIndex].Close) /
+            TradingEfficiencyStartingCapital * 100.0;
     }
 
     internal static int TradingDesiredQuantity(
@@ -2927,10 +3951,11 @@ public partial class BreezeWindow : ChildWindow
         report.AppendLine(TradingModeDescription(activeMode));
         report.AppendLine("Защита: люстра 3,75% от максимального High; повторный вход через один торговый бар");
         report.AppendLine("Str%: исходное среднее по отдельным моделям; от режима торговли не зависит");
-        report.AppendLine($"Ансамбль\tПрофит, весь период\tStr%, {_tradingPerformanceBars} баров");
+        report.AppendLine($"Ансамбль\tПрофит*\tПрофит с люстрой*\tStr%, {_tradingPerformanceBars} баров");
         foreach (TradingEfficiencyRow row in efficiency.Rows)
-            report.AppendLine($"{TradingEfficiencyLabel(row.Key)}\t{FormatRelativeEfficiency(row.FullPeriod)}\t{FormatRelativeEfficiency(row.RecentPerformance)}");
-        report.AppendLine($"Период: {efficiency.FullStart:yyyy-MM-dd} — {efficiency.FullEnd:yyyy-MM-dd}");
+            report.AppendLine($"{TradingEfficiencyLabel(row.Key)}\t{FormatRelativeEfficiency(row.Profit)}\t" +
+                $"{FormatRelativeEfficiency(row.ChandelierProfit)}\t{FormatRelativeEfficiency(row.RecentPerformance)}");
+        report.AppendLine($"* Период: {efficiency.FullStart:yyyy-MM-dd} — {efficiency.FullEnd:yyyy-MM-dd}");
         report.AppendLine($"Последние {_tradingPerformanceBars} торговых баров: " +
             $"{efficiency.RecentStart:yyyy-MM-dd} — {efficiency.RecentEnd:yyyy-MM-dd}");
     }
@@ -2969,6 +3994,56 @@ public partial class BreezeWindow : ChildWindow
         }
     }
 
+    private static void AppendModelComposition(
+        StringBuilder text, TradingEnsembleSeries series)
+    {
+        IReadOnlyList<TradingModelComposition>? composition = series.ModelComposition;
+        if (composition is null || composition.Count == 0)
+        {
+            AppendArchitectureCounts(text, series.ArchitectureCounts);
+            return;
+        }
+
+        int total = composition.Sum(item => item.Count);
+        text.Append("всего ")
+            .Append(total.ToString(CultureInfo.InvariantCulture))
+            .Append(' ')
+            .Append(RussianCountWord(total, "модель", "модели", "моделей"));
+
+        foreach (IGrouping<int, TradingModelComposition> architecture in composition
+                     .GroupBy(item => item.Architecture)
+                     .OrderBy(group => group.Key))
+        {
+            int architectureTotal = architecture.Sum(item => item.Count);
+            text.Append(".\n  ")
+                .Append(TradingArchitectureName(architecture.Key))
+                .Append(" — ")
+                .Append(architectureTotal.ToString(CultureInfo.InvariantCulture))
+                .Append(": ");
+            bool first = true;
+            foreach (TradingModelComposition item in architecture
+                         .OrderByDescending(item => item.IndicatorCount))
+            {
+                if (!first)
+                    text.Append("; ");
+                if (item.IndicatorCount > 0)
+                {
+                    text.Append(item.IndicatorCount.ToString(CultureInfo.InvariantCulture))
+                        .Append(' ')
+                        .Append(RussianCountWord(item.IndicatorCount,
+                            "индикатор", "индикатора", "индикаторов"));
+                }
+                else
+                {
+                    text.Append("число индикаторов не определено");
+                }
+                text.Append(" — ")
+                    .Append(item.Count.ToString(CultureInfo.InvariantCulture));
+                first = false;
+            }
+        }
+    }
+
     private static void AppendArchitectureCounts(
         StringBuilder text, IReadOnlyDictionary<int, int>? architectureCounts)
     {
@@ -2988,6 +4063,19 @@ public partial class BreezeWindow : ChildWindow
             text.Append(count.ToString(CultureInfo.InvariantCulture));
             first = false;
         }
+    }
+
+    private static string RussianCountWord(int count, string one, string few, string many)
+    {
+        int lastHundred = Math.Abs(count) % 100;
+        if (lastHundred is >= 11 and <= 14)
+            return many;
+        return (Math.Abs(count) % 10) switch
+        {
+            1 => one,
+            >= 2 and <= 4 => few,
+            _ => many
+        };
     }
 
     private static string TradingArchitectureName(int architecture) => architecture switch
@@ -3072,7 +4160,107 @@ public partial class BreezeWindow : ChildWindow
         FuzzyChart?.SetShowCandles(showCandles);
         TitanicChart?.SetShowCandles(showCandles);
         ZweigChart?.SetShowCandles(showCandles);
+        NasdaqRepairChart?.SetShowCandles(showCandles);
+        StockDrawdownsChart?.SetShowCandles(showCandles);
+        Sp500RecoveryChart?.SetShowCandles(showCandles);
         TradingEnsembleChart?.SetShowCandles(showCandles);
+    }
+
+    private void NasdaqRepairPriceVisibilityChanged(object sender, RoutedEventArgs e)
+    {
+        if (NasdaqRepairChart is null || NasdaqRepairShowSpy is null || NasdaqRepairShowQqq is null)
+            return;
+        bool showSpy = NasdaqRepairShowSpy.IsChecked == true;
+        bool showQqq = NasdaqRepairShowQqq.IsChecked == true;
+        NasdaqRepairChart.SetPriceVisibility(showSpy, showQqq);
+        if (_cursorDate.HasValue)
+            ApplyCursorValues(_cursorDate.Value);
+        if (_restoringTradingOptions)
+            return;
+        if (CurrentNasdaqRepairMode == NasdaqRepairViewMode.VxnReversal)
+        {
+            _layoutState.VxnReversalShowSpy = showSpy;
+            _layoutState.VxnReversalShowQqq = showQqq;
+        }
+        else
+        {
+            _layoutState.NasdaqRepairShowSpy = showSpy;
+            _layoutState.NasdaqRepairShowQqq = showQqq;
+        }
+        SavePersistentLayout();
+    }
+
+    private void NasdaqRepairModeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (NasdaqRepairChart is null || NasdaqRepairUseFirst70 is null ||
+            NasdaqRepairLifecycleText is null || NasdaqRepairPanelHeading is null)
+            return;
+        ApplyNasdaqRepairMode(save: !_restoringTradingOptions);
+    }
+
+    private void ApplyNasdaqRepairMode(bool save = true)
+    {
+        if (NasdaqRepairChart is null || NasdaqRepairUseFirst70 is null ||
+            NasdaqRepairLifecycleText is null || NasdaqRepairPanelHeading is null)
+            return;
+
+        NasdaqRepairViewMode mode = CurrentNasdaqRepairMode;
+        bool repairMode = mode == NasdaqRepairViewMode.Repair;
+        NasdaqRepairChart.SetMode(mode);
+        NasdaqRepairUseFirst70.Visibility = repairMode ? Visibility.Visible : Visibility.Collapsed;
+        NasdaqRepairLifecycleText.Visibility = repairMode ? Visibility.Visible : Visibility.Collapsed;
+        NasdaqRepairPanelHeading.Text = repairMode
+            ? "Состояние Nasdaq Repair"
+            : "Состояние VXN Reversal";
+        if (_cursorDate.HasValue)
+            ApplyCursorValues(_cursorDate.Value);
+        else
+            UpdateNasdaqRepairPanel(DateTime.Today);
+
+        if (!save)
+            return;
+        _layoutState.NasdaqRepairMode = mode == NasdaqRepairViewMode.VxnReversal
+            ? "VxnReversal"
+            : "Repair";
+        SavePersistentLayout();
+    }
+
+    private void NasdaqRepairEmaVisibilityChanged(object sender, RoutedEventArgs e)
+    {
+        if (NasdaqRepairChart is null || NasdaqRepairShowEma is null)
+            return;
+        bool showEma = NasdaqRepairShowEma.IsChecked == true;
+        NasdaqRepairChart.SetShowEma(showEma);
+        if (_restoringTradingOptions)
+            return;
+        if (CurrentNasdaqRepairMode == NasdaqRepairViewMode.VxnReversal)
+            _layoutState.VxnReversalShowEma = showEma;
+        else
+            _layoutState.NasdaqRepairShowEma = showEma;
+        SavePersistentLayout();
+    }
+
+    private void NasdaqRepairFirst70ModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (NasdaqRepairChart is null || NasdaqRepairUseFirst70 is null)
+            return;
+
+        bool useFirst70 = NasdaqRepairUseFirst70.IsChecked == true;
+        NasdaqRepairChart.SetUseFirst70(useFirst70);
+        if (_nasdaqRepairSeries is not null)
+        {
+            _nasdaqRepairSeries = NasdaqRepairCalculator.ApplyLifecycle(
+                _nasdaqRepairSeries, useFirst70);
+            NasdaqRepairChart.SetRepairSeries(_nasdaqRepairSeries);
+            RefreshOperationalMarketSetup();
+            if (_cursorDate.HasValue)
+                ApplyCursorValues(_cursorDate.Value);
+        }
+
+        if (_restoringTradingOptions)
+            return;
+        _layoutState.NasdaqRepairUseFirst70 = useFirst70;
+        SavePersistentLayout();
     }
 
     private void SetLogBreadthMode(bool useLogarithmicScale)
@@ -3114,6 +4302,11 @@ public partial class BreezeWindow : ChildWindow
     private void ZweigModeChanged(object sender, RoutedEventArgs e)
     {
         UpdateZweigModeText();
+        if (!_restoringTradingOptions)
+        {
+            SavePersistentLayout();
+            UpdateZweigPanel(_cursorDate ?? _sp500PriceSeries?.Points.LastOrDefault()?.Date ?? DateTime.Today);
+        }
         if (_zweigStrongSeries is null || _zweigWorkingSeries is null)
             return;
 
@@ -3179,6 +4372,9 @@ public partial class BreezeWindow : ChildWindow
             RefreshHoldConfidence();
     }
 
+    private void FuzzyEmaVisibilityChanged(object sender, RoutedEventArgs e) =>
+        FuzzyChart?.SetShowEma(FuzzyShowEma?.IsChecked == true);
+
     private void HoldVisibilityChanged(object sender, RoutedEventArgs e)
     {
         if (FuzzyChart is not null && FuzzyShowHold is not null)
@@ -3187,19 +4383,35 @@ public partial class BreezeWindow : ChildWindow
             TitanicChart.SetShowHoldConfidence(TitanicShowHold.IsChecked == true);
         if (ZweigChart is not null && ZweigShowHold is not null)
             ZweigChart.SetShowHoldConfidence(ZweigShowHold.IsChecked == true);
+        if (!_restoringTradingOptions && TitanicShowHold is not null && ZweigShowHold is not null)
+        {
+            _layoutState.TitanicShowHold = TitanicShowHold.IsChecked == true;
+            _layoutState.ZweigShowHold = ZweigShowHold.IsChecked == true;
+            SavePersistentLayout();
+        }
     }
 
     private void TitanicLayerVisibilityChanged(object sender, RoutedEventArgs e)
     {
-        if (TitanicChart is null)
+        if (TitanicChart is null || TitanicShowActive is null || TitanicShowPersistent is null ||
+            TitanicShowNewHigh is null || TitanicShowNewLow is null || TitanicShowValue is null)
             return;
 
-        TitanicChart.SetLayerVisibility(
-            TitanicShowActive?.IsChecked == true,
-            TitanicShowPersistent?.IsChecked == true,
-            TitanicShowNewHigh?.IsChecked == true,
-            TitanicShowNewLow?.IsChecked == true,
-            TitanicShowValue?.IsChecked == true);
+        bool showActive = TitanicShowActive.IsChecked == true;
+        bool showPersistent = TitanicShowPersistent.IsChecked == true;
+        bool showNewHigh = TitanicShowNewHigh.IsChecked == true;
+        bool showNewLow = TitanicShowNewLow.IsChecked == true;
+        bool showValue = TitanicShowValue.IsChecked == true;
+        TitanicChart.SetLayerVisibility(showActive, showPersistent, showNewHigh, showNewLow, showValue);
+        if (!_restoringTradingOptions)
+        {
+            _layoutState.TitanicShowActive = showActive;
+            _layoutState.TitanicShowPersistent = showPersistent;
+            _layoutState.TitanicShowNewHigh = showNewHigh;
+            _layoutState.TitanicShowNewLow = showNewLow;
+            _layoutState.TitanicShowValue = showValue;
+            SavePersistentLayout();
+        }
     }
 
     private void RefreshHoldConfidence(bool export = true)
@@ -3211,8 +4423,9 @@ public partial class BreezeWindow : ChildWindow
         var issues = new List<string>();
         bool modelError = false;
         if (!ResearchHoldConfidenceCalculator.TryCalculate(
-                profile, out HoldConfidenceSeries research, out string researchError,
-                out ResearchCalculationFailure failure))
+                profile, _nasdaqRepairSeries, _vxnReversalSeries,
+                out HoldConfidenceSeries research, out string researchError,
+                out ResearchCalculationFailure failure, _stockDrawdownStages))
         {
             modelError = true;
             string message = failure == ResearchCalculationFailure.SnapshotNotReady
@@ -3222,7 +4435,12 @@ public partial class BreezeWindow : ChildWindow
             issues.Add(message + (_rules1Confidence is null ? string.Empty :
                 $"; показан последний корректный ряд до {_rules1Confidence.LastDate:yyyy-MM-dd} как устаревший"));
         }
-        else _rules1Confidence = ModelSeriesState.Available(research);
+        else
+        {
+            _rules1Confidence = ModelSeriesState.Available(research);
+            if (_vxnReversalSeries?.HasWarning == true)
+                issues.Add(_vxnReversalSeries.Warning);
+        }
         if (Rules2HoldConfidenceCalculator.TryCalculate(profile, out HoldConfidenceSeries rules2, out string rules2Error))
         {
             _rules2Confidence = ModelSeriesState.Available(rules2, rules2Error);
@@ -3290,6 +4508,7 @@ public partial class BreezeWindow : ChildWindow
     private void ApplyCursorValues(DateTime date)
     {
         _cursorDate = date;
+        UpdateFuzzyDataFreshnessWarning(date);
         foreach (BreadthChart chart in AllCharts)
             chart.SetCursorDate(date);
         OverviewAtrpChart.SetCursorDate(date);
@@ -3297,6 +4516,9 @@ public partial class BreezeWindow : ChildWindow
         FuzzyChart.SetCursorDate(date);
         TitanicChart.SetCursorDate(date);
         ZweigChart.SetCursorDate(date);
+        NasdaqRepairChart.SetCursorDate(date);
+        StockDrawdownsChart.SetCursorDate(date);
+        Sp500RecoveryChart.SetCursorDate(date);
         TradingEnsembleChart.SetCursorDate(date);
         UpdateTradingCursorValues(date);
         SentimentSpChart.SetCursorDate(date);
@@ -3316,7 +4538,7 @@ public partial class BreezeWindow : ChildWindow
         FuzzyMarketStatePoint? fuzzy = FindPoint(_fuzzyStates, date);
         HoldConfidencePoint? hold = FindPoint(_holdConfidence, date);
         VixCurveStatePoint? curve = FindPoint(_contangoStates, date);
-        string fuzzyText = fuzzy is null
+        string fuzzyText = fuzzy is null || ShowFuzzyZones?.IsChecked != true
             ? string.Empty
             : $"   Фаза: {HumanLanguage.MarketZone(fuzzy.DominantZone)} {fuzzy.Confidence:P0} " +
               $"(SB {fuzzy.Buy:P0}, B {fuzzy.PrepareBuy:P0}, Warn {fuzzy.Caution:P0}, " +
@@ -3329,6 +4551,8 @@ public partial class BreezeWindow : ChildWindow
         SentimentPoint? sentiment = FindPoint(_sentimentSeries, date);
         TitanicPoint? titanic = FindPoint(_titanicSeries, date);
         ZweigPoint? zweig = FindPoint(_zweigSeries, date);
+        UpdateTitanicPanel(date);
+        UpdateZweigPanel(date);
         string titanicRatioText = titanic is not null && double.IsFinite(titanic.NasdaqHighLowRatio)
             ? titanic.NasdaqHighLowRatio.ToString("F3")
             : "нет данных";
@@ -3340,32 +4564,81 @@ public partial class BreezeWindow : ChildWindow
         string zweigText = zweig is null
             ? string.Empty
             : $"   Плотность Цвейга: {zweig.Density}";
-        string curveText = curve is null
-            ? "   Кривая VIX: данных нет"
-            : $"   Кривая VIX New: {HumanLanguage.CurveState(curve.State)}; " +
-              $"участок 30–60 дней {curve.Contango30To60Pct:+0.00;-0.00;0.00}%; " +
-               $"оценка формы {curve.CurveRegimeScore:+0.00;-0.00;0.00}" +
-               (curve.LegacyState == curve.State
-                   ? string.Empty
-                   : $"; Old: {HumanLanguage.CurveState(curve.LegacyState)}");
-        string svxyRecommendationText = curve?.SvxyRecommendation switch
-        {
-            SvxyRecommendation.StrongBuy => "   SVXY: первый день после выхода из красной зоны",
-            SvxyRecommendation.Buy => $"   SVXY: покупка или удержание, день {curve.SvxyBarsSinceCandidate}",
-            SvxyRecommendation.ExtendedHold =>
-                $"   SVXY: продлённое удержание, день {curve.SvxyBarsSinceCandidate}",
-            _ => "   SVXY: активного сигнала нет"
-        };
         if (FuzzyAnalysisText is not null)
             FuzzyAnalysisText.Text = BuildMarketStateExplanation(
                 date, fuzzy, hold, technical, curve, titanic, zweig, _marketResearch);
         UpdateOperationalPosition(date, hold, curve);
+        UpdateNasdaqRepairPanel(date);
+        if (ReferenceEquals(SelectedAnalysisTab, Sp500RecoveryTab))
+        {
+            UpdateSp500RecoveryPanel(date);
+            CursorValuesText.Text = FormatSp500RecoveryCursor(date);
+            return;
+        }
+        if (ReferenceEquals(SelectedAnalysisTab, StockDrawdownsTab))
+        {
+            UpdateStockDrawdownsPanel(date);
+            CursorValuesText.Text = FormatStockDrawdownsCursor(date);
+            CursorIndicatorsText.Text = "";
+            return;
+        }
+        if (ReferenceEquals(SelectedAnalysisTab, NasdaqRepairTab) || ReferenceEquals(SelectedAnalysisTab, _vxnReversalTab))
+        {
+            var parts = new List<string> { date.ToString("yyyy-MM-dd") };
+            if (NasdaqRepairShowSpy.IsChecked == true)
+                parts.Add(FormatNasdaqRepairOhlc("SPY", _sp500PriceSeries, date));
+            if (NasdaqRepairShowQqq.IsChecked == true)
+                parts.Add(FormatNasdaqRepairOhlc("QQQ", _qqqPriceSeries, date));
+            if (CurrentNasdaqRepairMode == NasdaqRepairViewMode.VxnReversal)
+            {
+                VxnReversalPoint? vxn = _vxnReversalSeries?.Points
+                    .FirstOrDefault(point => point.Date.Date == date.Date);
+                if (vxn is null)
+                    parts.Add("VXN Range Rank: нет данных");
+                else
+                {
+                    parts.Add(vxn.IsKnown
+                        ? $"VXN Rank(8) {vxn.RangeRank:F2}"
+                        : "VXN Range Rank: нет данных");
+                    parts.Add(vxn.IsActive
+                        ? $"VXN Reversal: день {vxn.ActiveAge + 1} из {VxnReversalCalculator.ActiveSessions}, " +
+                          $"QQQ DD {FormatVxnQqqDrawdown(vxn)}, " +
+                          $"+{vxn.ScoreValue * VxnReversalCalculator.Rules1Weight:F0}"
+                        : "активного VXN Reversal нет");
+                    if (!vxn.IsKnown && vxn.IsActive)
+                        parts.Add("VXN не поступил; подтверждённый сигнал продолжается");
+                }
+            }
+            else
+            {
+                NasdaqRepairPoint? repair = _nasdaqRepairSeries?.Points
+                    .FirstOrDefault(point => point.Date.Date == date.Date);
+                if (repair is null)
+                    parts.Add("Nasdaq breadth repair: нет данных");
+                else
+                {
+                    parts.Add($"Up Issues {repair.UpIssues:F2}%");
+                    parts.Add($"Up Volume {repair.UpVolume:F2}%");
+                    parts.Add(repair.ActiveStage == NasdaqRepairStage.None
+                        ? "активного сетапа нет"
+                        : $"сетап №{repair.SetupNumber}: " +
+                          $"{(repair.ActiveStage == NasdaqRepairStage.Confirmed ? "подтверждённый" : "предварительный")}, " +
+                          $"день {repair.BarsSinceSignal + 1} из {_nasdaqRepairSeries!.ActiveBars}");
+                }
+            }
+            CursorValuesText.Text = string.Join("   ·   ", parts.Where(part => !string.IsNullOrWhiteSpace(part)));
+            CursorIndicatorsText.Text = string.Empty;
+            return;
+        }
         if (ReferenceEquals(BreadthTabs.SelectedItem, SentimentTab))
         {
             CursorValuesText.Text = sentiment is null
                 ? $"{date:yyyy-MM-dd}   Sentiment: no value"
-                : $"{date:yyyy-MM-dd}   CNN Fear Greed: {FormatSentimentValue(sentiment.CnnFearGreed)}   " +
-                  $"Risk Measure: {FormatSentimentValue(sentiment.RiskMeasure)}   " +
+                : $"{date:yyyy-MM-dd}   ZZ1: {FormatSentimentValue(sentiment.Zz1)}   " +
+                  $"ZZ2: {FormatSentimentValue(sentiment.Zz2)}   " +
+                  $"ZZ3: {FormatSentimentValue(sentiment.Zz3)}   " +
+                  $"Fear Greed: {FormatSentimentValue(sentiment.CnnFearGreed)}   " +
+                  $"Risk: {FormatSentimentValue(sentiment.RiskMeasure)}   " +
                   $"Panic Euphoria: {FormatSentimentValue(sentiment.PanicEuphoria)}   " +
                   $"ARSI: {FormatSentimentValue(sentiment.Arsi)}   " +
                   $"MyRSI 14,8: {FormatSentimentValue(sentiment.MyRsi)}   " +
@@ -3376,9 +4649,9 @@ public partial class BreezeWindow : ChildWindow
                 : $"CMF: {FormatSentimentValue(sentiment.Cmf)}   " +
                   $"Decibel: {FormatSentimentValue(sentiment.Decibel)}   " +
                   $"Jocker: {FormatSentimentValue(sentiment.Jocker)}   " +
-                  $"Market Breadth: {FormatSentimentValue(sentiment.MarketBreadth)}   " +
-                  $"Dumb Money: {FormatSentimentValue(sentiment.DumbMoney)}   " +
-                  $"Smart Money: {FormatSentimentValue(sentiment.SmartMoney)}   " +
+                  $"Breadth: {FormatSentimentValue(sentiment.MarketBreadth)}   " +
+                  $"Dumb: {FormatSentimentValue(sentiment.DumbMoney)}   " +
+                  $"Smart: {FormatSentimentValue(sentiment.SmartMoney)}   " +
                   (technical is null
                       ? "EMA: no value"
                       : $"EMA20: {technical.Ema20:F1}   EMA50: {technical.Ema50:F1}   " +
@@ -3409,6 +4682,56 @@ public partial class BreezeWindow : ChildWindow
             return;
         }
 
+        if (ReferenceEquals(BreadthTabs.SelectedItem, ContangoTab))
+        {
+            var valueParts = new List<string> { $"{date:yyyy-MM-dd}" };
+            if (ContangoSp50?.IsChecked == true)
+                valueParts.Add($"S&P SMA50: {sp50.Value:F1}%");
+            if (ContangoSp100?.IsChecked == true)
+                valueParts.Add($"S&P SMA100: {sp100.Value:F1}%");
+            if (ContangoSp200?.IsChecked == true)
+                valueParts.Add($"S&P SMA200: {sp200.Value:F1}%");
+            if (ContangoNasdaq100?.IsChecked == true)
+                valueParts.Add($"Nasdaq SMA100: {nasdaq100.Value:F1}%");
+            if (ContangoEma?.IsChecked == true)
+            {
+                valueParts.Add(technical is null
+                    ? "EMA: нет данных"
+                    : $"EMA20: {technical.Ema20:F2}   EMA50: {technical.Ema50:F2}   " +
+                      $"EMA100: {technical.Ema100:F2}   EMA200: {technical.Ema200:F2}");
+            }
+            if (!string.IsNullOrWhiteSpace(fuzzyText))
+                valueParts.Add(fuzzyText.Trim());
+            CursorValuesText.Text = string.Join("   ", valueParts);
+
+            var indicatorParts = new List<string>();
+            if (technical is not null)
+            {
+                indicatorParts.Add($"MyRSI 14,8: {technical.MyRsiRep:F3}");
+                indicatorParts.Add($"MyRSI 10,8: {technical.MyRsiRep10:F3}");
+            }
+            else
+                indicatorParts.Add("MyRSI: нет данных");
+            if (ContangoShowVix?.IsChecked == true)
+                indicatorParts.Add(curve?.SpotVix is double spotVix
+                    ? $"VIX: {spotVix:F2}"
+                    : "VIX: нет данных");
+            if (curve is null)
+            {
+                indicatorParts.Add("New: нет данных");
+                indicatorParts.Add("Old: нет данных");
+                indicatorParts.Add("SVXY: нет данных");
+            }
+            else
+            {
+                indicatorParts.Add($"New: {HumanLanguage.CurveState(curve.State)}");
+                indicatorParts.Add($"Old: {HumanLanguage.CurveState(curve.LegacyState)}");
+                indicatorParts.Add(DescribeSvxyRecommendation(curve).TrimEnd('.'));
+            }
+            CursorIndicatorsText.Text = string.Join("   ", indicatorParts);
+            return;
+        }
+
         CursorValuesText.Text =
             $"{date:yyyy-MM-dd}   S&P SMA50: {sp50.Value:F1}%   " +
             $"S&P SMA100: {sp100.Value:F1}%   S&P SMA200: {sp200.Value:F1}%   " +
@@ -3417,7 +4740,7 @@ public partial class BreezeWindow : ChildWindow
             ? "MyRSI_rep + AGC: no value"
             : $"MyRSI 14,8: {technical.MyRsiRep:F3}   MyRSI 10,8: {technical.MyRsiRep10:F3}   " +
               $"ATRP(1): {technical.Atrp1:F2}%" +
-              $"{curveText}{svxyRecommendationText}{zweigText}{titanicText}";
+              $"{zweigText}{titanicText}";
     }
 
     private static string FormatSentimentValue(double value) =>
@@ -3572,9 +4895,58 @@ public partial class BreezeWindow : ChildWindow
             24, confidenceColor.R, confidenceColor.G, confidenceColor.B));
     }
 
+    private void UpdateFuzzyDataFreshnessWarning(DateTime date)
+    {
+        if (FuzzyDataFreshnessWarningBorder is null || FuzzyDataFreshnessWarningText is null)
+            return;
+
+        DateTime day = date.Date;
+        if (!_nasdaqBreadthFreshness.ReferenceDate.HasValue)
+        {
+            FuzzyDataFreshnessWarningText.Text = string.Empty;
+            FuzzyDataFreshnessWarningBorder.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var missing = new List<string>();
+        if (!_nasdaqNewHighDates.Contains(day))
+        {
+            missing.Add("NASDAQ New Highs: нет значения на эту дату" +
+                        LatestDateSuffix(_nasdaqBreadthFreshness.NewHighsDate));
+        }
+        if (!_nasdaqNewLowDates.Contains(day))
+        {
+            missing.Add("NASDAQ New Lows: нет значения на эту дату" +
+                        LatestDateSuffix(_nasdaqBreadthFreshness.NewLowsDate));
+        }
+
+        if (missing.Count == 0)
+        {
+            FuzzyDataFreshnessWarningText.Text = string.Empty;
+            FuzzyDataFreshnessWarningBorder.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        FuzzyDataFreshnessWarningText.Text =
+            $"НЕПОЛНЫЕ ДАННЫЕ НА {day:yyyy-MM-dd}\n" +
+            string.Join("\n", missing) +
+            "\nРезультату Phase Map за эту дату нельзя полностью доверять.";
+        FuzzyDataFreshnessWarningBorder.Visibility = Visibility.Visible;
+
+        static string LatestDateSuffix(DateTime? latest) => latest.HasValue
+            ? $" (последняя доступная дата {latest.Value:yyyy-MM-dd})."
+            : " (данные не загружены).";
+    }
+
     private void CopyMarketStateClick(object sender, RoutedEventArgs e)
     {
         var sections = new List<string>();
+
+        if (FuzzyDataFreshnessWarningBorder?.Visibility == Visibility.Visible &&
+            !string.IsNullOrWhiteSpace(FuzzyDataFreshnessWarningText?.Text))
+        {
+            sections.Add(FuzzyDataFreshnessWarningText.Text.Trim());
+        }
 
         var position = new StringBuilder();
         if (!string.IsNullOrWhiteSpace(OperationalPositionTitle?.Text))
@@ -3628,15 +5000,27 @@ public partial class BreezeWindow : ChildWindow
         int? daysBeforeSpx = spxExpiration.HasValue
             ? (spxExpiration.Value - date.Date).Days
             : null;
-        string? warning = daysBeforeSpx switch
+        string? calendarWarning = daysBeforeSpx switch
         {
             0 => "КАЛЕНДАРНОЕ СОБЫТИЕ: сегодня месячная экспирация SPX. Исторически такие сессии чаще завершались снижением; повышения дневной волатильности и устойчивого эффекта следующего дня не обнаружено. Исследовательский вес: 0.",
             1 => "КАЛЕНДАРНОЕ СОБЫТИЕ: завтра месячная экспирация SPX. Исторически такие сессии чаще завершались снижением; повышения дневной волатильности и устойчивого эффекта следующего дня не обнаружено. Исследовательский вес: 0.",
             2 => "КАЛЕНДАРНОЕ СОБЫТИЕ: через два дня месячная экспирация SPX. Исторически такие сессии чаще завершались снижением; повышения дневной волатильности и устойчивого эффекта следующего дня не обнаружено. Исследовательский вес: 0.",
             _ => null
         };
-        OperationalEventWarning.Text = warning ?? string.Empty;
-        OperationalEventWarning.Visibility = warning is null ? Visibility.Collapsed : Visibility.Visible;
+        string? myRsiWarning = BuildMyRsiLowerSaturationWarning(date);
+        string? nasdaqRepairWarning = BuildNasdaqRepairWarning(date, includeOngoing: false);
+        var notifications = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["U03"] = calendarWarning, ["R01"] = myRsiWarning, ["B15"] = nasdaqRepairWarning,
+            ["B17"] = BuildStockDrawdownsWarning(date), ["B18"] = BuildSp500RecoveryWarning(date)
+        };
+        string warning = string.Join(Environment.NewLine,
+            Catalog.Notifications.GetProperty("order").EnumerateArray().Select(id => notifications[id.GetString()!]).OfType<string>()
+                .Where(text => !string.IsNullOrWhiteSpace(text)).Select(text => "• " + text));
+        OperationalEventWarning.Text = warning;
+        OperationalEventWarning.Visibility = string.IsNullOrWhiteSpace(warning)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
 
         DateTime? vixSettlement = StandardVixSettlement(date.Year, date.Month);
         int? daysBeforeVix = vixSettlement.HasValue
@@ -3651,6 +5035,286 @@ public partial class BreezeWindow : ChildWindow
         };
         OperationalVixExpirationNotice.Text = vixNotice ?? string.Empty;
         OperationalVixExpirationNotice.Visibility = vixNotice is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private static string FormatNasdaqRepairOhlc(string symbol, PriceSeries? series, DateTime date)
+    {
+        PricePoint? price = series?.Points.FirstOrDefault(point => point.Date.Date == date.Date);
+        return price is null
+            ? $"{symbol}: нет OHLC"
+            : $"{symbol} O {price.Open:F2} H {price.High:F2} L {price.Low:F2} C {price.Close:F2}";
+    }
+
+    private string? BuildNasdaqRepairWarning(DateTime date, bool includeOngoing = true)
+    {
+        NasdaqRepairPoint? point = _nasdaqRepairSeries?.Points
+            .FirstOrDefault(candidate => candidate.Date.Date == date.Date);
+        if (point is null)
+            return null;
+
+        if (!includeOngoing && !point.ConfirmedSignal && !point.PreliminarySignal)
+            return null;
+
+        if (point.ActiveStage == NasdaqRepairStage.None)
+            return null;
+
+        string stage = point.ActiveStage == NasdaqRepairStage.Confirmed ? "Confirmed" : "First";
+        return $"Рыночный Setup №{point.SetupNumber} · «{stage}» · " +
+               $"день {point.BarsSinceSignal + 1} из {_nasdaqRepairSeries!.ActiveBars}.";
+    }
+
+    private void UpdateNasdaqRepairPanel(DateTime date)
+    {
+        if (NasdaqRepairEventTitle is null || NasdaqRepairEventWarning is null ||
+            NasdaqRepairEventText is null || NasdaqRepairResearchText is null ||
+            NasdaqRepairEventBorder is null)
+            return;
+
+        if (CurrentNasdaqRepairMode == NasdaqRepairViewMode.VxnReversal)
+        {
+            UpdateVxnReversalPanel(date);
+            return;
+        }
+
+        NasdaqRepairPoint? point = _nasdaqRepairSeries?.Points
+            .FirstOrDefault(candidate => candidate.Date.Date == date.Date);
+        NasdaqRepairEventTitle.Text = $"NASDAQ REPAIR · {date:yyyy-MM-dd}";
+        string? warning = BuildNasdaqRepairWarning(date);
+        NasdaqRepairEventWarning.Text = warning ?? string.Empty;
+        NasdaqRepairEventWarning.Visibility = string.IsNullOrWhiteSpace(warning)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
+        if (point is null)
+        {
+            NasdaqRepairEventText.Text = "Для выбранной даты нет согласованных значений Nasdaq Up Issues и Up Volume.";
+            NasdaqRepairEventBorder.Background = new SolidColorBrush(Color.FromRgb(245, 247, 249));
+            NasdaqRepairEventBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(185, 200, 213));
+        }
+        else
+        {
+            string state = point.ActiveStage switch
+            {
+                NasdaqRepairStage.Confirmed => $"Рыночный Setup №{point.SetupNumber} · «Confirmed», день {point.BarsSinceSignal + 1} из {_nasdaqRepairSeries!.ActiveBars}",
+                NasdaqRepairStage.Preliminary => $"Рыночный Setup №{point.SetupNumber} · «First», день {point.BarsSinceSignal + 1} из {_nasdaqRepairSeries!.ActiveBars}",
+                _ => "активного рыночного Setup нет"
+            };
+            string resetup = point.IsResetup
+                ? $"\nРесетап: предыдущий сетап действовал {point.PreviousSetupAge ?? 0} сессий; новый отсчёт начат с дня 1."
+                : string.Empty;
+            NasdaqRepairEventText.Text =
+                $"Up Issues: {(double.IsFinite(point.UpIssues) ? point.UpIssues.ToString("F2") + "%" : "нет данных")}\n" +
+                $"Up Volume: {(double.IsFinite(point.UpVolume) ? point.UpVolume.ToString("F2") + "%" : "нет данных")}\n" +
+                $"Состояние: {state}.{resetup}";
+            bool active = point.ActiveStage != NasdaqRepairStage.None;
+            NasdaqRepairEventBorder.Background = new SolidColorBrush(active
+                ? Color.FromRgb(241, 249, 244)
+                : Color.FromRgb(255, 255, 255));
+            NasdaqRepairEventBorder.BorderBrush = new SolidColorBrush(active
+                ? Color.FromRgb(137, 190, 151)
+                : Color.FromRgb(185, 200, 213));
+        }
+
+        NasdaqRepairResearchText.Text =
+            "ИССЛЕДОВАТЕЛЬСКИЙ СМЫСЛ\n" +
+            "Быстрый переход от широких продаж к широким покупкам является положительным среднесрочным событием, " +
+            "но его вклад в Rules1 отсрочен: первые 48 сессий прибавки нет.\n\n" +
+            "ПРОВЕРКА SPY, 2011–2026\n" +
+            "Без EMA-фильтра; одновременно удерживается только одна позиция. Для конфигурации Issues <25%, " +
+            "Volume <30%, верхний уровень 70%, окно до 3 сессий доля прибыльных эпизодов составила: " +
+            "16 сессий — 62,86%; 32 — 69,23%; 48 — 80,00%; 64 — 74,29%; 96 — 82,76%.\n\n" +
+            "ЗЕЛЁНАЯ ЗОНА\n" +
+            "Плотность уменьшается ступенями на границах 16, 32, 48, 64 и 96 торговых сессий. " +
+            "В Rules1: D01–48 = 0; D49–64 = +7,5; D65–96 = +5,0 балла; бонус Confirmed 75 = 0. " +
+            "Это не отдельный торговый приказ; полезный эффект проявился на поздних продолжительностях.";
+    }
+
+    private void UpdateVxnReversalPanel(DateTime date)
+    {
+        VxnReversalPoint? point = _vxnReversalSeries?.Points
+            .FirstOrDefault(candidate => candidate.Date.Date == date.Date);
+        NasdaqRepairEventTitle.Text = $"VXN REVERSAL · {date:yyyy-MM-dd}";
+
+        bool known = point?.IsKnown == true && double.IsFinite(point.RangeRank);
+        bool active = point?.IsActive == true;
+        string warning = known
+            ? active && point is not null && !double.IsFinite(point.SignalQqqDrawdownPercent)
+                ? "Просадка QQQ в момент подтверждения неизвестна; для нового события применён консервативный половинный вес."
+                : string.Empty
+            : active && point is not null
+                ? $"Данные ^VXN за {date:yyyy-MM-dd} не поступили. Подтверждённый сигнал продолжает действовать: " +
+                  $"день {point.ActiveAge + 1} из {VxnReversalCalculator.ActiveSessions}, " +
+                  $"вклад B16 +{point.ScoreValue * VxnReversalCalculator.Rules1Weight:F0} баллов."
+                : $"Значение ^VXN на {date:yyyy-MM-dd} неизвестно. Новый сигнал определить нельзя; вклад B16 равен 0.";
+        NasdaqRepairEventWarning.Text = warning;
+        NasdaqRepairEventWarning.Visibility = string.IsNullOrWhiteSpace(warning)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
+        if (point is null)
+        {
+            NasdaqRepairEventText.Text =
+                "Range Rank(8): нет данных\n" +
+                "Состояние: новый VXN Reversal определить нельзя.\n" +
+                "Вклад B16: 0 баллов.\n" +
+                $"Источник: {(_vxnReversalSeries?.Source ?? "не найден")}";
+            NasdaqRepairEventBorder.Background = new SolidColorBrush(Color.FromRgb(255, 239, 239));
+            NasdaqRepairEventBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(198, 40, 40));
+        }
+        else
+        {
+            string state = point.IsActive
+                ? $"сигнал активен, день {point.ActiveAge + 1} из {VxnReversalCalculator.ActiveSessions}"
+                : "активного сигнала нет";
+            string signal = point.IsSignal ? " Да — начат 11-сессионный жизненный цикл." : " Нет.";
+            NasdaqRepairEventText.Text =
+                $"VXN Range Rank(8): {(known ? $"{point.RangeRank:F2}%" : "нет данных")}\n" +
+                $"Красная линия: {VxnReversalCalculator.ArmAtOrAbove:F0}%\n" +
+                $"Зелёная линия: {VxnReversalCalculator.BuyBelow:F0}%\n" +
+                $"Сигнал сегодня:{signal}\n" +
+                $"Состояние: {state}.\n" +
+                $"Коррекция QQQ в день сигнала: {FormatVxnQqqDrawdown(point)}.\n" +
+                $"Режим глубины: {VxnReversalCalculator.DrawdownZoneText(point.SignalQqqDrawdownPercent)}.\n" +
+                $"Вклад B16: +{point.ScoreValue * VxnReversalCalculator.Rules1Weight:F0} баллов.\n" +
+                $"Источник: {_vxnReversalSeries?.Source}";
+            NasdaqRepairEventBorder.Background = new SolidColorBrush(point.IsActive
+                ? point.ScoreValue switch
+                {
+                    >= 0.999 => Color.FromRgb(232, 246, 237),
+                    >= 0.799 => Color.FromRgb(239, 249, 242),
+                    >= 0.499 => Color.FromRgb(246, 251, 247),
+                    _ => Color.FromRgb(250, 253, 251)
+                }
+                : Color.FromRgb(255, 255, 255));
+            NasdaqRepairEventBorder.BorderBrush = new SolidColorBrush(point.IsActive
+                ? point.ScoreValue >= 0.799
+                    ? Color.FromRgb(106, 175, 124)
+                    : Color.FromRgb(169, 207, 179)
+                : Color.FromRgb(185, 200, 213));
+        }
+
+        NasdaqRepairResearchText.Text =
+            "ИДЕОЛОГИЯ\n" +
+            "VXN Range Rank — это построение, близкое к быстрому стохастику, применённому к индексу ожидаемой волатильности Nasdaq-100. " +
+            "До включения B16 такой тип осцилляторной логики не использовался в структуре Breeze и её скоринговой модели.\n\n" +
+            "ТОРГОВАЯ МОДЕЛЬ\n" +
+            "Это кратковременная спекулятивная операция осцилляторного типа. После пересечения уровня 98 сверху вниз система ждёт " +
+            "пересечения уровня 25 сверху вниз не более трёх торговых сессий. Исследование задержки показало устойчивый результат " +
+            "при входе без задержки и с задержкой на 1–2 сессии; задержки 3–4 сессии ослабляли эффект.\n\n" +
+            "RULES1\n" +
+            "Глубина коррекции QQQ измеряется от максимального Close последних 100 сессий в день сигнала. " +
+            "При коррекции менее 1% или не менее 5% B16 добавляет 10 баллов в дни 1–9 и 8 баллов в дни 10–11. " +
+            "В промежуточной зоне 1–<5% вклад уменьшается до 5 и 4 баллов соответственно. После подтверждения событие не отменяется из-за " +
+            "последующего пропуска ^VXN: возраст продолжает отсчитываться по календарю SPY. До подтверждения отсутствие VXN означает, " +
+            "что новый сигнал определить нельзя.";
+    }
+
+    private static string FormatVxnQqqDrawdown(VxnReversalPoint point) =>
+        double.IsFinite(point.SignalQqqDrawdownPercent)
+            ? $"{point.SignalQqqDrawdownPercent:F2}%"
+            : "неизвестна";
+
+    private void CopyNasdaqRepairReportClick(object sender, RoutedEventArgs e)
+    {
+        var report = new StringBuilder();
+        if (!string.IsNullOrWhiteSpace(NasdaqRepairEventTitle?.Text))
+            report.AppendLine(NasdaqRepairEventTitle.Text.Trim());
+        if (NasdaqRepairEventWarning?.Visibility == Visibility.Visible &&
+            !string.IsNullOrWhiteSpace(NasdaqRepairEventWarning.Text))
+            report.AppendLine(NasdaqRepairEventWarning.Text.Trim());
+        if (!string.IsNullOrWhiteSpace(NasdaqRepairEventText?.Text))
+            report.AppendLine(NasdaqRepairEventText.Text.Trim());
+        if (!string.IsNullOrWhiteSpace(NasdaqRepairResearchText?.Text))
+        {
+            report.AppendLine();
+            report.Append(NasdaqRepairResearchText.Text.Trim());
+        }
+        if (report.Length == 0)
+        {
+            SetStatus("Нет текста Nasdaq Repair для копирования.", BreadthProgressLevel.Error);
+            return;
+        }
+        try
+        {
+            Clipboard.SetText(report.ToString());
+            SetStatus("Отчёт Nasdaq Repair скопирован в буфер обмена.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Не удалось скопировать отчёт Nasdaq Repair: {ex.Message}", BreadthProgressLevel.Error);
+        }
+    }
+
+    private string? BuildMyRsiLowerSaturationWarning(DateTime date)
+    {
+        if (_technicalIndicators is null || _sp500PriceSeries is null)
+            return null;
+
+        IReadOnlyList<TechnicalIndicatorPoint> points = _technicalIndicators.Points;
+        int index = -1;
+        for (int candidate = 0; candidate < points.Count; candidate++)
+        {
+            if (points[candidate].Date.Date == date.Date)
+            {
+                index = candidate;
+                break;
+            }
+        }
+        if (index < 0)
+            return null;
+
+        TechnicalIndicatorPoint current = points[index];
+        TechnicalIndicatorPoint? previous = index > 0 ? points[index - 1] : null;
+        var states = new List<string>(2);
+        var thresholds = new List<MyRsiExitThreshold>(2);
+
+        AddState(
+            "14,8",
+            TechnicalIndicatorCalculator.MyRsiPeriod,
+            current.MyRsiRep,
+            previous?.MyRsiRep);
+        AddState(
+            "10,8",
+            TechnicalIndicatorCalculator.FastMyRsiPeriod,
+            current.MyRsiRep10,
+            previous?.MyRsiRep10);
+
+        if (states.Count == 0)
+            return null;
+
+        string stateText = states.Count == 1
+            ? states[0]
+            : string.Join(", а ", states);
+        string thresholdText;
+        if (thresholds.Count == 0)
+            thresholdText = "Расчётная цена выхода на следующей сессии недоступна.";
+        else
+        {
+            MyRsiExitThreshold earliest = thresholds.MinBy(item => item.Close)!;
+            double strictBoundary = Math.Max(0.0, earliest.Close - 0.01);
+            string exitPhrase = states.Count == 1
+                ? "Для его выхода выше −1"
+                : "Для выхода хотя бы одного MyRSI выше −1";
+            thresholdText = $"{exitPhrase} на следующей сессии требуется " +
+                            $"цена закрытия SPY выше " +
+                            $"{strictBoundary.ToString("F2", CultureInfo.CurrentCulture)}.";
+        }
+        return $"СОБЫТИЕ MyRSI: {stateText}. {thresholdText}";
+
+        void AddState(string label, int period, double value, double? previousValue)
+        {
+            if (!TechnicalIndicatorCalculator.IsDisplayedAtLowerSaturation(value))
+                return;
+
+            bool firstDay = TechnicalIndicatorCalculator.IsFirstDisplayedLowerSaturation(
+                value, previousValue);
+            string state = firstDay ? "впервые достиг −1" : "равен −1";
+            MyRsiExitThreshold? threshold = TechnicalIndicatorCalculator.FindNextSessionExitThreshold(
+                _sp500PriceSeries, date, period);
+            states.Add($"MyRSI {label} {state}");
+            if (threshold is not null)
+                thresholds.Add(threshold);
+        }
     }
 
     private static DateTime ThirdFriday(int year, int month)
@@ -4406,6 +6070,10 @@ public partial class BreezeWindow : ChildWindow
         if (_titanicSeries is null || _isCalculationInProgress)
             return;
         _titanicSeries = TitanicSyndromeCalculator.WithPersistentDays(_titanicSeries, days);
+        _layoutState.TitanicPersistentDays = days;
+        SavePersistentLayout();
+        TitanicChart.SetData(_titanicSeries);
+        UpdateTitanicPanel(_cursorDate ?? _sp500PriceSeries?.Points.LastOrDefault()?.Date ?? DateTime.Today);
         RefreshHoldConfidence();
         int generation = Interlocked.Increment(ref _titanicExportGeneration);
         try
@@ -4515,6 +6183,7 @@ public partial class BreezeWindow : ChildWindow
             // Preserve the legacy Rules1 feed used by existing strategy consumers.
             WriteScoreFile(Path.Combine(stagingDirectory, "hold_confidence.csv"), rules1, displayBands: false, "Rules1");
             WriteScoreFile(Path.Combine(stagingDirectory, "rules1_score.csv"), rules1, displayBands: true, "Rules1");
+            WriteStockDrawdownsResearchFile(Path.Combine(stagingDirectory, Sp500StockDrawdowns.SnapshotFileName), rules1);
             WriteScoreFile(Path.Combine(stagingDirectory, "rules2_score.csv"), rules2, displayBands: true, "Rules2");
             WriteScoreFile(Path.Combine(stagingDirectory, "selected_model.csv"), selected, displayBands: true, selectedModel);
             if (generation == Volatile.Read(ref _holdConfidenceExportGeneration))
@@ -4524,6 +6193,21 @@ public partial class BreezeWindow : ChildWindow
         {
             TryDeleteStagingDirectory(stagingDirectory);
             ExportGate.Release();
+        }
+    }
+
+    private static void WriteStockDrawdownsResearchFile(string path, HoldConfidenceSeries? rules1)
+    {
+        using var writer = new StreamWriter(path, append: false, new UTF8Encoding(false));
+        writer.WriteLine("Date,BaseScore,Lots,Profile");
+        if (rules1 is null || rules1.IsStale)
+            return;
+        foreach (HoldConfidencePoint point in rules1.Points)
+        {
+            if (point.StockDrawdownLots < 0 || !double.IsFinite(point.ScoreBeforeStockDrawdowns))
+                continue;
+            writer.WriteLine(FormattableString.Invariant(
+                $"{point.Date:yyyy-MM-dd},{point.ScoreBeforeStockDrawdowns:R},{point.StockDrawdownLots},{point.Profile}"));
         }
     }
 
@@ -5050,16 +6734,32 @@ public partial class BreezeWindow : ChildWindow
         return before <= after ? points[low - 1] : points[low];
     }
 
-    private void ChangeVisibleBarCount(int delta)
+    private void ChangeVisibleBarCount(int direction)
     {
         if (_viewportMaster is null || _viewportMaster.Points.Count == 0)
             return;
 
         int pointCount = _viewportMaster.Points.Count;
+        int newCount = AdjacentVisibleBarCount(_visibleBarCount, direction, pointCount);
+        ApplyVisibleBarCountAtCursor(newCount);
+    }
+
+    private void SetExactVisibleBarCount(int requestedCount)
+    {
+        if (_viewportMaster is null || _viewportMaster.Points.Count == 0)
+            return;
+        int pointCount = _viewportMaster.Points.Count;
+        int minimum = Math.Min(MinimumVisibleBarCount, pointCount);
+        ApplyVisibleBarCountKeepingRightEdge(Math.Clamp(requestedCount, minimum, pointCount));
+    }
+
+    private void ApplyVisibleBarCountKeepingRightEdge(int newCount)
+    {
+        if (_viewportMaster is null || _viewportMaster.Points.Count == 0)
+            return;
+        int pointCount = _viewportMaster.Points.Count;
         int oldStart = Math.Clamp((int)Math.Round(HistorySlider.Value), 0, Math.Max(0, pointCount - 1));
         int oldEnd = Math.Min(pointCount - 1, oldStart + _visibleBarCount - 1);
-        int minimum = Math.Min(MinimumVisibleBarCount, pointCount);
-        int newCount = Math.Clamp(_visibleBarCount + delta, minimum, pointCount);
         if (newCount == _visibleBarCount)
             return;
 
@@ -5073,33 +6773,35 @@ public partial class BreezeWindow : ChildWindow
             ApplyHistoryViewport();
     }
 
-    private void ZoomVisibleBarsAtCursor(int delta)
+    private void ApplyVisibleBarCountAtCursor(int newCount)
     {
         if (_viewportMaster is null || _viewportMaster.Points.Count == 0)
             return;
-
         int pointCount = _viewportMaster.Points.Count;
-        int currentStart = Math.Clamp((int)Math.Round(HistorySlider.Value), 0, Math.Max(0, pointCount - 1));
-        int currentEnd = Math.Min(pointCount - 1, currentStart + _visibleBarCount - 1);
-        bool keepRightEdge = currentEnd >= pointCount - 1;
-        int newCount = Math.Clamp(_visibleBarCount + delta, Math.Min(MinimumVisibleBarCount, pointCount), pointCount);
         if (newCount == _visibleBarCount)
             return;
 
+        int currentStart = Math.Clamp((int)Math.Round(HistorySlider.Value), 0, Math.Max(0, pointCount - 1));
+        int currentEnd = Math.Min(pointCount - 1, currentStart + _visibleBarCount - 1);
+
+        int currentSpan = Math.Max(0, currentEnd - currentStart);
         double anchorFraction = 0.5;
-        if (_cursorDate.HasValue && currentEnd > currentStart)
+        int anchorIndex = Math.Clamp(
+            currentStart + (int)Math.Round(anchorFraction * currentSpan),
+            currentStart, currentEnd);
+        if (_cursorDate.HasValue && currentSpan > 0)
         {
-            int anchorIndex = Enumerable.Range(currentStart, currentEnd - currentStart + 1)
-                .MinBy(index => Math.Abs((_viewportMaster.Points[index].Date - _cursorDate.Value).Ticks));
-            anchorFraction = Math.Clamp((anchorIndex - currentStart) / (double)(currentEnd - currentStart), 0.0, 1.0);
+            anchorIndex = FindNearestViewportIndex(_cursorDate.Value, currentStart, currentEnd);
+            anchorFraction = Math.Clamp((anchorIndex - currentStart) / (double)currentSpan, 0.0, 1.0);
         }
 
         int maximumStart = Math.Max(0, pointCount - newCount);
-        int anchorIndexForViewport = currentStart + (int)Math.Round(anchorFraction * Math.Max(0, currentEnd - currentStart));
-        int newStart = keepRightEdge
-            ? maximumStart
-            : (int)Math.Round(anchorIndexForViewport - anchorFraction * Math.Max(0, newCount - 1));
-        newStart = Math.Clamp(newStart, 0, maximumStart);
+        int newSpan = Math.Max(0, newCount - 1);
+        int candidateStart = (int)Math.Round(anchorIndex - anchorFraction * newSpan);
+        int minimumStartContainingAnchor = Math.Max(0, anchorIndex - newSpan);
+        int maximumStartContainingAnchor = Math.Min(anchorIndex, maximumStart);
+        int newStart = Math.Clamp(candidateStart,
+            minimumStartContainingAnchor, maximumStartContainingAnchor);
         _visibleBarCount = newCount;
         HistorySlider.Maximum = maximumStart;
         double oldSliderValue = HistorySlider.Value;
@@ -5108,13 +6810,49 @@ public partial class BreezeWindow : ChildWindow
             ApplyHistoryViewport();
     }
 
+    private void ZoomVisibleBarsAtCursor(int direction)
+    {
+        if (_viewportMaster is null || _viewportMaster.Points.Count == 0)
+            return;
+
+        int newCount = AdjacentVisibleBarCount(
+            _visibleBarCount, direction, _viewportMaster.Points.Count);
+        ApplyVisibleBarCountAtCursor(newCount);
+    }
+
+    private static int AdjacentVisibleBarCount(int current, int direction, int pointCount)
+    {
+        if (pointCount <= 0)
+            return 0;
+        int minimum = Math.Min(MinimumVisibleBarCount, pointCount);
+        if (pointCount <= MinimumVisibleBarCount)
+            return pointCount;
+
+        var allowed = new List<int>();
+        for (long power = MinimumVisibleBarCount; power <= pointCount; power *= 2)
+        {
+            allowed.Add((int)power);
+            long midpoint = power + power / 2;
+            if (midpoint <= pointCount)
+                allowed.Add((int)midpoint);
+            if (power > int.MaxValue / 2)
+                break;
+        }
+        if (allowed.Count == 0 || allowed[^1] != pointCount)
+            allowed.Add(pointCount);
+
+        return direction < 0
+            ? allowed.LastOrDefault(value => value < current, minimum)
+            : allowed.FirstOrDefault(value => value > current, pointCount);
+    }
+
     private static FrameworkElement? FindChartElement(DependencyObject? source)
     {
         DependencyObject? current = source;
         while (current is not null)
         {
             if (current is BreadthChart || current is FuzzyStateChart ||
-                current is TitanicChart || current is ZweigChart || current is MyRsiChart ||
+                current is TitanicChart || current is ZweigChart || current is NasdaqRepairChart || current is MyRsiChart ||
                 current is SentimentChart ||
                 current is AtrpChart || current is TradingEnsembleChart)
                 return current as FrameworkElement;
@@ -5131,6 +6869,21 @@ public partial class BreezeWindow : ChildWindow
             if (current is T match)
                 return match;
             current = current is Visual ? VisualTreeHelper.GetParent(current) : null;
+        }
+        return null;
+    }
+
+    private static T? FindVisualDescendant<T>(DependencyObject source) where T : DependencyObject
+    {
+        int childCount = VisualTreeHelper.GetChildrenCount(source);
+        for (int index = 0; index < childCount; index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(source, index);
+            if (child is T match)
+                return match;
+            T? descendant = FindVisualDescendant<T>(child);
+            if (descendant is not null)
+                return descendant;
         }
         return null;
     }
@@ -5183,6 +6936,9 @@ public partial class BreezeWindow : ChildWindow
         FuzzyChart.SetCursorPinned(pinned);
         TitanicChart.SetCursorPinned(pinned);
         ZweigChart.SetCursorPinned(pinned);
+        NasdaqRepairChart.SetCursorPinned(pinned);
+        StockDrawdownsChart.SetCursorPinned(pinned);
+        Sp500RecoveryChart.SetCursorPinned(pinned);
         TradingEnsembleChart.SetCursorPinned(pinned);
         SentimentSpChart.SetCursorPinned(pinned);
         SentimentIndicatorChart.SetCursorPinned(pinned);
@@ -5193,6 +6949,45 @@ public partial class BreezeWindow : ChildWindow
 
     private void HistorySliderValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) =>
         ScheduleHistoryViewport();
+
+    private void HistorySliderLoaded(object sender, RoutedEventArgs e)
+    {
+        if (FindVisualDescendant<Thumb>(HistorySlider) is not Thumb thumb)
+            return;
+        thumb.ToolTip = new ToolTip
+        {
+            Content = new TextBlock
+            {
+                Text = "Двойной щелчок — перейти к последней дате"
+            }
+        };
+        ToolTipService.SetInitialShowDelay(
+            thumb, 2 * TradingEnsembleChart.HoverHintUnitMilliseconds);
+        ToolTipService.SetShowDuration(thumb, 60_000);
+    }
+
+    private void HistoryEndGlyphMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        MoveHistoryToLatest();
+        e.Handled = true;
+    }
+
+    private void HistorySliderPreviewMouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (FindAncestor<Thumb>(e.OriginalSource as DependencyObject) is null)
+            return;
+        MoveHistoryToLatest();
+        e.Handled = true;
+    }
+
+    private void MoveHistoryToLatest()
+    {
+        double latest = HistorySlider.Maximum;
+        if (Math.Abs(HistorySlider.Value - latest) < 0.01)
+            ApplyHistoryViewport();
+        else
+            HistorySlider.Value = latest;
+    }
 
     private void ScheduleHistoryViewport()
     {
@@ -5245,6 +7040,9 @@ public partial class BreezeWindow : ChildWindow
         FuzzyChart.SetViewport(start, end);
         TitanicChart.SetViewport(start, end);
         ZweigChart.SetViewport(start, end);
+        NasdaqRepairChart.SetViewport(start, end);
+        StockDrawdownsChart.SetViewport(start, end);
+        Sp500RecoveryChart.SetViewport(start, end);
         TradingEnsembleChart.SetViewport(start, end);
         SentimentSpChart.SetViewport(start, end);
         SentimentIndicatorChart.SetViewport(start, end);
@@ -5254,8 +7052,95 @@ public partial class BreezeWindow : ChildWindow
         ContangoSpChart.SetViewport(start, end);
         ContangoSvxyChart.SetViewport(start, end);
         ContangoMyRsiChart.SetViewport(start, end);
-        VisibleBarsText.Text = $"{_visibleBarCount} bars";
+        if (!VisibleBarsText.IsKeyboardFocusWithin)
+            VisibleBarsText.Text = _visibleBarCount.ToString(CultureInfo.InvariantCulture);
         VisibleRangeText.Text = $"{start:yyyy-MM-dd} — {end:yyyy-MM-dd}";
+    }
+
+    private int FindNearestViewportIndex(DateTime date, int minimumIndex = 0, int? maximumIndex = null)
+    {
+        if (_viewportMaster is null || _viewportMaster.Points.Count == 0)
+            return 0;
+        IReadOnlyList<BreadthPoint> points = _viewportMaster.Points;
+        int minimum = Math.Clamp(minimumIndex, 0, points.Count - 1);
+        int maximum = Math.Clamp(maximumIndex ?? (points.Count - 1), minimum, points.Count - 1);
+        int low = minimum;
+        int high = maximum;
+        while (low <= high)
+        {
+            int middle = low + (high - low) / 2;
+            DateTime candidate = points[middle].Date;
+            if (candidate == date)
+                return middle;
+            if (candidate < date)
+                low = middle + 1;
+            else
+                high = middle - 1;
+        }
+        if (low <= minimum)
+            return minimum;
+        if (low > maximum)
+            return maximum;
+        return Math.Abs((points[low - 1].Date - date).Ticks) <=
+               Math.Abs((points[low].Date - date).Ticks)
+            ? low - 1
+            : low;
+    }
+
+    private void UpdateNumericFieldWidths()
+    {
+        if (VisibleBarsText is not null)
+            UpdateNumericFieldWidth(VisibleBarsText, VisibleBarsText.Text,
+                ref _visibleBarsWidthDigitCount, 10.0);
+        if (TradingPerformanceBarsText is not null)
+            UpdateNumericFieldWidth(TradingPerformanceBarsText, TradingPerformanceBarsText.Text,
+                ref _performanceBarsWidthDigitCount, 2.0);
+    }
+
+    private static void UpdateNumericFieldWidth(
+        Control control, string? text, ref int measuredDigitCount, double chromeWidth)
+    {
+        int digitCount = Math.Max(1, text?.Count(char.IsDigit) ?? 0);
+        if (digitCount == measuredDigitCount)
+            return;
+        measuredDigitCount = digitCount;
+        control.Width = NumericFieldWidth(
+            text, control.FontFamily, control.FontStyle, control.FontWeight,
+            control.FontStretch, control.FontSize, chromeWidth);
+    }
+
+    private static void UpdateNumericFieldWidth(
+        TextBlock textBlock, string? text, ref int measuredDigitCount, double chromeWidth)
+    {
+        int digitCount = Math.Max(1, text?.Count(char.IsDigit) ?? 0);
+        if (digitCount == measuredDigitCount)
+            return;
+        measuredDigitCount = digitCount;
+        textBlock.Width = NumericFieldWidth(
+            text, textBlock.FontFamily, textBlock.FontStyle, textBlock.FontWeight,
+            textBlock.FontStretch, textBlock.FontSize, chromeWidth);
+    }
+
+    private static double NumericFieldWidth(
+        string? text,
+        FontFamily fontFamily,
+        FontStyle fontStyle,
+        FontWeight fontWeight,
+        FontStretch fontStretch,
+        double fontSize,
+        double chromeWidth)
+    {
+        int digitCount = Math.Max(1, text?.Count(char.IsDigit) ?? 0);
+        string sample = new('8', digitCount + 1);
+        var formatted = new FormattedText(
+            sample,
+            CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight,
+            new Typeface(fontFamily, fontStyle, fontWeight, fontStretch),
+            fontSize,
+            Brushes.Black,
+            1.0);
+        return Math.Ceiling(formatted.WidthIncludingTrailingWhitespace + chromeWidth);
     }
 
     private void SetPlaceholders()
@@ -5274,6 +7159,13 @@ public partial class BreezeWindow : ChildWindow
         FuzzyAnalysisText.Text = "Рассчитайте данные, затем наведите курсор на график.";
         TitanicChart.SetMessage("SentimenTrader Titanic", "Waiting for calculation");
         ZweigChart.SetMessage("Zweig Breadth Thrust", "Waiting for calculation");
+        bool vxnMode = CurrentNasdaqRepairMode == NasdaqRepairViewMode.VxnReversal;
+        NasdaqRepairChart.SetMessage(vxnMode ? "VXN Reversal" : "Nasdaq Breadth Repair", "Waiting for calculation");
+        NasdaqRepairEventTitle.Text = vxnMode ? "VXN REVERSAL" : "NASDAQ REPAIR";
+        NasdaqRepairEventWarning.Text = string.Empty;
+        NasdaqRepairEventWarning.Visibility = Visibility.Collapsed;
+        NasdaqRepairEventText.Text = "Ожидание расчёта";
+        NasdaqRepairResearchText.Text = "Рассчитайте данные, затем наведите курсор на график.";
         TradingEnsembleChart.SetMessage("После завершения общего расчёта откройте эту вкладку: расчёт девяти ансамблей TorchSharp4GPU/TorchSharp/Jordan/Encog запустится один раз автоматически.");
         SentimentSpChart.SetMessage("S&P 500 (SPY)", "Waiting for calculation");
         SentimentIndicatorChart.SetMessage("Waiting for calculation");

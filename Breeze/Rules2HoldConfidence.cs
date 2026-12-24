@@ -1,27 +1,26 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using System.Globalization;
 using System.IO;
-using BreezeRules2.Research;
+using BreezeRules2;
 
 namespace BreezeVL;
 
-/// <summary>The unchanged research engine with a dated UI/position adapter.</summary>
+/// <summary>JSON-configured Rules2 engine with a dated UI/position adapter.</summary>
 internal static class Rules2HoldConfidenceCalculator
 {
     internal const string DataDirectory = @"D:\fear_greed_close\Breeze";
     internal const string CurvePath = @"D:\fear_greed_close\vix_term_structure_rules2.csv";
-    internal static readonly ScoreWeights Weights = new(-4.5, -2.5, -1.5, 1, 0, -.25, .5, 1.75, 0, -1);
-    private static readonly FeatureSettings Settings = new(-.9, 3, 6, 3, 11, 35, 67.5, 57.5, 7.5, 2.5, .10);
+    internal static ScoreWeights Weights => Rules2RuleCatalog.Current.Weights;
     private static readonly object CacheLock = new();
     private static string? _signature;
     private static HoldConfidenceSeries[]? _profiles;
     private static string _warning = string.Empty;
 
-    internal static (double Entry, double Exit) Thresholds(int profile) => profile switch
+    internal static (double Entry, double Exit) Thresholds(int profile)
     {
-        0 => (50, 50),
-        2 => (55, 53.75),
-        _ => (55, 50)
-    };
+        Rules2ProfileThreshold value = Rules2RuleCatalog.Current.Profile(profile);
+        return (value.Entry, value.Exit);
+    }
 
     internal static double Normalize(double raw) => double.IsFinite(raw)
         ? 100 * (raw - Weights.MinimumScore) / (Weights.MaximumScore - Weights.MinimumScore)
@@ -39,7 +38,7 @@ internal static class Rules2HoldConfidenceCalculator
             {
                 if (_profiles is null || signature != _signature)
                 {
-                    var inputs = ResearchData.Load(DataDirectory, CurvePath).Inputs;
+                    var inputs = Rules2InputData.Load(DataDirectory, CurvePath).Inputs;
                     DateTime lastVix = inputs.LastOrDefault(r => double.IsFinite(r.FrontSpreadPct) && double.IsFinite(r.M1Days)).Date;
                     _warning = lastVix < inputs[^1].Date
                         ? $"Rules2: данные ближайших фьючерсов VIX заканчиваются {lastVix:yyyy-MM-dd}; цена — {inputs[^1].Date:yyyy-MM-dd}. На новых датах прежняя позиция сохраняется."
@@ -62,9 +61,15 @@ internal static class Rules2HoldConfidenceCalculator
     }
 
     internal static IReadOnlyList<FeatureRow> CalculateFeatures(IReadOnlyList<InputRow> inputs) =>
-        Rules2Engine.Calculate(inputs, Settings, PullbackResumeSettings.Default,
-            new(20, 10, 1, 0, 0), new(4, -.2, 0, .5, 0), new(7, 1.5, 3, 5, .5),
-            new(4, 1.5, 5, 7, .25), new(.02, 0, 0, 20, 1), new(10, 2, .25, .5, 1.5));
+        Rules2Engine.Calculate(inputs,
+            Rules2RuleCatalog.Current.FeatureSettings,
+            Rules2RuleCatalog.Current.PullbackResumeSettings,
+            Rules2RuleCatalog.Current.LowBreadthNewLowSettings,
+            Rules2RuleCatalog.Current.UnconfirmedStressSettings,
+            Rules2RuleCatalog.Current.BreadthVelocitySettings,
+            Rules2RuleCatalog.Current.EmaFanTrendSettings,
+            Rules2RuleCatalog.Current.RecoveryAsymmetrySettings,
+            Rules2RuleCatalog.Current.VolumeConfirmationSettings);
 
     internal static HoldConfidenceSeries Calculate(IReadOnlyList<FeatureRow> features, int profile)
     {
@@ -82,18 +87,21 @@ internal static class Rules2HoldConfidenceCalculator
             if (action == Rules2Action.Buy) holding = true;
             else if (action == Rules2Action.Sell) holding = false;
             // Contributions are expressed in the same normalized points as the UI score.
+            double denominator = Weights.Denominator;
             var contributions = new (string Name, double Points)[]
             {
-                ("ранний разворот цены при нижнем MyRSI и росте широт", row.EarlyTurn),
-                ("подтверждённый срыв раннего восстановления", -4.5 * row.Failure),
-                ("ослабление быстрой широты при устойчивой долгой широте", -2.5 * row.Resilience),
-                ("порядок четырёх EMA", -1.5 * row.EmaContext),
-                ("возврат цены над EMA20 при удержанной EMA50", row.PullbackResume),
-                ("ценовой стресс при сохраняющемся контанго VIX", -.25 * row.UnconfirmedStress),
-                ("согласованная скорость четырёх широт", .5 * row.BreadthVelocity),
-                ("согласованные расстояния и наклоны EMA", 1.75 * row.EmaFanTrend),
-                ("относительный объём SPY с направлением движения цены", -row.VolumeConfirmation)
-            }.Select(c => (c.Name, Points: c.Points * (50.0 / 14.0) * 100 / span))
+                ("ранний разворот цены при нижнем MyRSI и росте широт", Weights.EarlyTurn * row.EarlyTurn),
+                ("подтверждённый срыв раннего восстановления", Weights.Failure * row.Failure),
+                ("ослабление быстрой широты при устойчивой долгой широте", Weights.Resilience * row.Resilience),
+                ("порядок четырёх EMA", Weights.EmaContext * row.EmaContext),
+                ("возврат цены над EMA20 при удержанной EMA50", Weights.PullbackResume * row.PullbackResume),
+                ("ценовой стресс при сохраняющемся контанго VIX", Weights.UnconfirmedStress * row.UnconfirmedStress),
+                ("согласованная скорость четырёх широт", Weights.BreadthVelocity * row.BreadthVelocity),
+                ("согласованные расстояния и наклоны EMA", Weights.EmaFanTrend * row.EmaFanTrend),
+                ("относительный объём SPY с направлением движения цены", Weights.VolumeConfirmation * row.VolumeConfirmation),
+                ("новый минимум при низкой широте", Weights.LowBreadthNewLow * row.LowBreadthNewLow),
+                ("асимметрия восстановления", Weights.RecoveryAsymmetry * row.RecoveryAsymmetry)
+            }.Select(c => (c.Name, Points: c.Points * (Weights.RawScale / denominator) * 100 / span))
                 .Where(c => double.IsFinite(c.Item2) && Math.Abs(c.Item2) > 1e-9).ToArray();
             string Describe((string Name, double Points) c) =>
                 $"{c.Name}: {c.Points.ToString("+0.0;-0.0;0.0", CultureInfo.CurrentCulture)} балла к оценке модели";
@@ -107,7 +115,7 @@ internal static class Rules2HoldConfidenceCalculator
                 ? $"Rules2 {profileName}: {value:F1} из 100; вход {entry:0.##}, выход {exit:0.##}."
                 : "Rules2: новой достоверной оценки нет; прежняя позиция сохраняется.";
             points.Add(new(row.Date, value, 0, 0, 0, 0, 0, 0, 0, 0,
-                rationale, profileName, support, risk, top, top, "Rules2", holding ? 10 : 0,
+                rationale, profileName, support, risk, top, top, "Rules2", holding ? Catalog.Scoring("Rules2").GetProperty("contracts").GetInt32() : 0,
                 raw, entry, exit));
         }
         return new HoldConfidenceSeries(points);

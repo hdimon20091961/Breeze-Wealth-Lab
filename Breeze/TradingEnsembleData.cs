@@ -9,6 +9,18 @@ internal enum TradingActiveMode
 
 internal readonly record struct TradingActivePosition(double Value, double Percentage);
 
+internal sealed record TradingChandelierStopGroup(
+    string PackageKey,
+    IReadOnlyList<double> Stops);
+
+internal readonly record struct TradingChandelierExecution(
+    double StopLevel,
+    double ExecutionPrice);
+
+internal sealed record TradingChandelierExecutionGroup(
+    string PackageKey,
+    IReadOnlyList<TradingChandelierExecution> Executions);
+
 internal sealed record TradingEnsemblePoint(
     DateTime Date,
     double EnsemblePercent,
@@ -17,7 +29,13 @@ internal sealed record TradingEnsemblePoint(
 internal sealed record TradingForecastPoint(
     DateTime Date,
     IReadOnlyList<double> ScenarioPercentages,
-    bool IsNextBar);
+    bool IsNextBar,
+    IReadOnlyList<IReadOnlyList<double>>? ScenarioDeciles = null);
+
+internal sealed record TradingModelComposition(
+    int Architecture,
+    int IndicatorCount,
+    int Count);
 
 internal sealed record TradingEnsembleSeries(
     string PackageName,
@@ -28,7 +46,9 @@ internal sealed record TradingEnsembleSeries(
     IReadOnlyDictionary<int, int>? ArchitectureCounts = null,
     DateTime? ValidFromDate = null,
     double Last125BenchmarkPercent = double.NaN,
-    IReadOnlyDictionary<int, double>? BenchmarkPercentByLookback = null);
+    IReadOnlyDictionary<int, double>? BenchmarkPercentByLookback = null,
+    IReadOnlyList<TradingModelComposition>? ModelComposition = null,
+    DateTime? NextSessionDate = null);
 
 internal sealed record TradingPackageStatus(
     string PackageName,

@@ -1,5 +1,5 @@
 using M = BreezeHoldPosition.Strategies.BreezeEventModelNew;
-using BreezeRules2.Research;
+using BreezeRules2;
 
 namespace BreezeVL;
 
@@ -30,7 +30,7 @@ internal static class MarketSetupDataLoader
         {
             if (string.Equals(model, "Rules2", StringComparison.Ordinal))
             {
-                IReadOnlyList<InputRow> inputs = ResearchData.Load(
+                IReadOnlyList<InputRow> inputs = Rules2InputData.Load(
                     Rules2HoldConfidenceCalculator.DataDirectory,
                     Rules2HoldConfidenceCalculator.CurvePath).Inputs;
                 IReadOnlyList<FeatureRow> features = Rules2HoldConfidenceCalculator.CalculateFeatures(inputs);

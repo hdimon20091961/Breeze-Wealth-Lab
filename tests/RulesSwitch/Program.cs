@@ -1,11 +1,11 @@
 using System.Globalization;
-using BreezeRules2.Research;
+using BreezeRules2;
 using BreezeVL;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 string root=Path.GetFullPath(args.ElementAtOrDefault(0) ?? ".");
 int checks=0;
 void Check(bool condition,string message){ checks++;if(!condition)throw new Exception(message); }
-var inputs=ResearchData.Load(Path.Combine(root,"research/artifacts/event_hypotheses_xhigh_v1/baseline/data/Breeze"),
+var inputs=Rules2InputData.Load(Path.Combine(root,"research/artifacts/event_hypotheses_xhigh_v1/baseline/data/Breeze"),
     Path.Combine(root,"research/rules2_vix_term_structure/vix_term_structure_rules2.csv")).Inputs;
 var features=Rules2HoldConfidenceCalculator.CalculateFeatures(inputs);
 var inputByDate=inputs.ToDictionary(row=>row.Date);
@@ -49,7 +49,7 @@ foreach(int profile in Enumerable.Range(0,3))
     else Check(unknown>100,"Legacy fixture without corrected curve scores must preserve its unknown rolls");
     Console.WriteLine($"Rules2 profile {profile}: {points.Count} dates, {correctedRolls} corrected rolls in fixture, {unknown} missing; all frozen non-roll scores/positions match.");
 }
-var liveInputs=ResearchData.Load(@"D:\fear_greed_close\Breeze",@"D:\fear_greed_close\vix_term_structure_rules2.csv").Inputs;
+var liveInputs=Rules2InputData.Load(@"D:\fear_greed_close\Breeze",@"D:\fear_greed_close\vix_term_structure_rules2.csv").Inputs;
 var liveFeatures=Rules2HoldConfidenceCalculator.CalculateFeatures(liveInputs);
 var livePoints=Rules2HoldConfidenceCalculator.Calculate(liveFeatures,1).Points.ToDictionary(point=>point.Date);
 var knownLiveRolls=liveInputs.Where(row=>row.Date>=new DateTime(2015,1,1) && row.VixRollFlag==1
@@ -87,8 +87,10 @@ var packageFixture=TradingPackageCollector.Calculate(packageDefinitions,package=
 Check(packageFixture.Series.Count==2 && packageFixture.Statuses.Count==3 &&
       packageFixture.Statuses.Single(s=>s.PackageName=="ZZ2") is { Available:false },
     "One missing ZZ package must not suppress the other packages");
-var synthetic=new[]{new FeatureRow(new(2026,1,1),0,0,0,0),new FeatureRow(new(2026,1,2),double.NaN,0,0,0),
-    new FeatureRow(new(2026,1,3),0,1,1,0)};
+var synthetic=new[]{
+    new FeatureRow(new(2026,1,1),0,0,0,0,0,0,0,0,0,0,0),
+    new FeatureRow(new(2026,1,2),double.NaN,0,0,0,0,0,0,0,0,0,0),
+    new FeatureRow(new(2026,1,3),0,1,1,0,0,0,0,0,0,0,0)};
 var sequence=Rules2HoldConfidenceCalculator.Calculate(synthetic,1).Points;
 Check(sequence[0].TargetPosition==10 && sequence[1].TargetPosition==10 && sequence[2].TargetPosition==0,"Missing score carries previous position");
 double[] paneWeights=[.52,.11,.28,.09];

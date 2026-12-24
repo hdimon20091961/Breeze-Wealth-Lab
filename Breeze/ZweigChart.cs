@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -10,6 +12,10 @@ namespace BreezeVL;
 internal sealed class ZweigChart : Border
 {
     private readonly Canvas _canvas = new();
+    private readonly DispatcherTimer _hintTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly TextBlock _hintText = new() { TextWrapping = TextWrapping.Wrap, MaxWidth = 350, Margin = new Thickness(8) };
+    private readonly Popup _hintPopup = new() { IsHitTestVisible = false, StaysOpen = true, Placement = PlacementMode.Relative };
+    private FrameworkElement? _hintOwner;
     private PriceSeries? _priceSeries;
     private ZweigSeries? _series;
     private HoldConfidenceSeries? _holdConfidence;
@@ -33,6 +39,7 @@ internal sealed class ZweigChart : Border
     private double _dividerCenterY;
     private double _dividerOffset;
     private bool _paneResizeActive;
+    private double _horizontalSlots = 1.0;
 
     public event Action<DateTime>? CursorDateChanged;
 
@@ -43,11 +50,26 @@ internal sealed class ZweigChart : Border
         BorderThickness = new Thickness(1);
         Margin = new Thickness(4);
         Child = _canvas;
+        _hintPopup.PlacementTarget = _canvas;
+        _hintPopup.Child = new Border { Background = Brushes.White, BorderBrush = Brushes.Gray,
+            BorderThickness = new Thickness(1), Child = _hintText, IsHitTestVisible = false };
+        _hintTimer.Tick += (_, _) =>
+        {
+            _hintTimer.Stop();
+            if (_hintOwner?.IsMouseOver != true) return;
+            _hintPopup.Child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Size size = _hintPopup.Child.DesiredSize;
+            _hintPopup.HorizontalOffset = Math.Clamp(Canvas.GetLeft(_hintOwner) + 16, 0, Math.Max(0, ActualWidth - size.Width));
+            _hintPopup.VerticalOffset = Math.Clamp(_top + 8, 0, Math.Max(0, ActualHeight - size.Height));
+            _hintPopup.IsOpen = true;
+        };
+        Unloaded += (_, _) => CloseHint();
         SizeChanged += (_, _) => RenderSeries();
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible)
                 Dispatcher.BeginInvoke(new Action(RenderSeries));
+            else CloseHint();
         };
         MouseMove += ChartMouseMove;
     }
@@ -62,7 +84,14 @@ internal sealed class ZweigChart : Border
     public void SetShowCandles(bool showCandles) { _showCandles = showCandles; if (IsVisible) RenderSeries(); }
     public void SetHoldConfidence(HoldConfidenceSeries? series) { _holdConfidence = series; if (IsVisible) RenderSeries(); }
     public void SetShowHoldConfidence(bool show) { _showHoldConfidence = show; if (IsVisible) RenderSeries(); }
-    public void SetViewport(DateTime start, DateTime end) { _viewportStart = start; _viewportEnd = end; if (IsVisible) RenderSeries(); }
+    public void SetViewport(DateTime start, DateTime end)
+    {
+        if (_viewportStart == start && _viewportEnd == end)
+            return;
+        _viewportStart = start;
+        _viewportEnd = end;
+        if (IsVisible) RenderSeries();
+    }
     public void SetCursorDate(DateTime? date) { _cursorDate = date; if (IsVisible) DrawCursor(); }
     public void SetCursorPinned(bool pinned) { if (_cursorPinned == pinned) return; _cursorPinned = pinned; if (IsVisible) DrawCursor(); }
     public void Refresh() => RenderSeries();
@@ -83,6 +112,7 @@ internal sealed class ZweigChart : Border
 
     public void SetMessage(string title, string message)
     {
+        CloseHint();
         _rendered = [];
         _canvas.Children.Clear();
         AddText(title, 12, 9, 15, Color.FromRgb(32, 82, 49), FontWeights.SemiBold);
@@ -91,6 +121,7 @@ internal sealed class ZweigChart : Border
 
     private void RenderSeries()
     {
+        CloseHint();
         if (_priceSeries is null || _series is null || ActualWidth < 100 || ActualHeight < 180)
             return;
 
@@ -126,6 +157,7 @@ internal sealed class ZweigChart : Border
         _dividerCenterY = zbtTop - 5.5;
         _fullPlotHeight = zbtTop + zbtHeight - _top;
         double slots = Math.Max(1, _rendered.Count - 1);
+        _horizontalSlots = slots;
         double slotWidth = _width / slots;
         double X(int index) => _left + _width * index / slots;
 
@@ -141,6 +173,9 @@ internal sealed class ZweigChart : Border
             .ToArray();
         double zbtMin = visibleZbt.Length == 0 ? 0.0 : visibleZbt.Min();
         double zbtMax = visibleZbt.Length == 0 ? 100.0 : visibleZbt.Max();
+        double startLevel = _series.TriggerLevel - _series.MinimumMove;
+        zbtMin = Math.Min(zbtMin, startLevel);
+        zbtMax = Math.Max(zbtMax, _series.TriggerLevel);
         double zbtRange = Math.Max(0.01, zbtMax - zbtMin);
         zbtMin -= zbtRange * 0.05;
         zbtMax += zbtRange * 0.05;
@@ -201,6 +236,18 @@ internal sealed class ZweigChart : Border
                     X1 = x, X2 = x, Y1 = _top, Y2 = _top + priceHeight,
                     Stroke = Brushes.Red, StrokeThickness = 2.0, IsHitTestVisible = false
                 });
+                var hit = new Rectangle { Width = 12, Height = priceHeight, Fill = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)), Cursor = Cursors.Help };
+                Canvas.SetLeft(hit, x - 6); Canvas.SetTop(hit, _top);
+                Panel.SetZIndex(hit, 900);
+                hit.MouseEnter += (_, _) =>
+                {
+                    CloseHint();
+                    _hintOwner = hit;
+                    _hintText.Text = $"{point.Date:yyyy-MM-dd} · Классический сигнал Zweig\nEMA(10) доли растущих акций NYSE: {point.Zbt:F2}%. Пересечение 61,5 снизу вверх после значения ниже 40 за предыдущие 10 сессий.\nРежим {mode}: {(point.Signal ? "сигнал также подтверждён" : "нового сигнала в этот день нет")}.";
+                    _hintTimer.Start();
+                };
+                hit.MouseLeave += (_, _) => CloseHint();
+                _canvas.Children.Add(hit);
             }
         }
 
@@ -305,6 +352,15 @@ internal sealed class ZweigChart : Border
                 Stroke = Brushes.Red, StrokeThickness = 1.2
             });
         }
+        double startY = ZbtY(startLevel);
+        _canvas.Children.Add(new Line
+        {
+            X1 = _left, X2 = _left + _width, Y1 = startY, Y2 = startY,
+            Stroke = Brushes.DarkGreen, StrokeThickness = 1.2,
+            StrokeDashArray = new DoubleCollection { 5, 3 }, IsHitTestVisible = false
+        });
+        AddText($"Исходный уровень {startLevel:0} (рост на {_series.MinimumMove} пунктов до {_series.TriggerLevel})",
+            _left + 5, startY - 15, 10, Colors.DarkGreen, FontWeights.Normal);
         AddText($"Breadth Trigger Level {_series.TriggerLevel}", _left + 5, zbtTop + 3, 10, Colors.Red, FontWeights.Normal);
         AddText("ZBT NYSE", _left + 155, zbtTop + 3, 10, Colors.Black, FontWeights.SemiBold);
         var zbtLine = new Polyline { Stroke = Brushes.Black, StrokeThickness = 1.65, IsHitTestVisible = false };
@@ -318,12 +374,20 @@ internal sealed class ZweigChart : Border
         DrawCursor();
     }
 
+    private void CloseHint()
+    {
+        _hintTimer.Stop();
+        _hintPopup.IsOpen = false;
+        _hintOwner = null;
+    }
+
     private void ChartMouseMove(object sender, MouseEventArgs e)
     {
         if (_cursorPinned || _rendered.Count == 0 || _width <= 0)
             return;
         double x = Math.Clamp(e.GetPosition(_canvas).X, _left, _left + _width);
-        int index = Math.Clamp((int)Math.Round((x - _left) / _width * (_rendered.Count - 1)), 0, _rendered.Count - 1);
+        int index = Math.Clamp((int)Math.Round((x - _left) / _width * _horizontalSlots),
+            0, _rendered.Count - 1);
         _cursorDate = _rendered[index].Zweig.Date;
         DrawCursor();
         CursorDateChanged?.Invoke(_cursorDate.Value);
@@ -336,7 +400,7 @@ internal sealed class ZweigChart : Border
         if (!_cursorDate.HasValue || _rendered.Count == 0 || _width <= 0)
             return;
         int index = FindNearestIndex(_rendered, _cursorDate.Value);
-        double x = _left + _width * index / Math.Max(1, _rendered.Count - 1);
+        double x = _left + _width * index / _horizontalSlots;
         _cursorLine = new Line
         {
             X1 = x, X2 = x, Y1 = _top, Y2 = _top + _fullPlotHeight,

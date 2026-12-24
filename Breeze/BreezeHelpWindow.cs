@@ -1,3 +1,5 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
+using System.Text;
 using System.Diagnostics;
 using System.Net;
 using System.Reflection;
@@ -43,7 +45,26 @@ internal sealed class BreezeHelpWindow : Window
             WebUtility.HtmlEncode(fallbackReason) +
             "</div>";
         html = html.Replace("<body><main>", "<body><main>" + notice, StringComparison.Ordinal);
-        browser.NavigateToString(html);
+        browser.NavigateToString(WithLiveParameters(html));
+    }
+
+    private static string WithLiveParameters(string html)
+    {
+        var section = new StringBuilder("<section id=\"active-json-parameters\"><h2>Рабочие параметры из JSON-каталогов</h2>" +
+            "<p>Здесь показана конфигурация, загруженная текущим экземпляром Breeze. Исследовательские разделы справки сохраняют параметры исторических проверок.</p>");
+        foreach (var model in Catalog.Calculations.EnumerateObject())
+        {
+            section.Append("<details><summary>").Append(WebUtility.HtmlEncode(model.Name)).Append("</summary><table><thead><tr><th>Параметр</th><th>Значение</th></tr></thead><tbody>");
+            foreach (var parameter in model.Value.EnumerateObject())
+                section.Append("<tr><td>").Append(WebUtility.HtmlEncode(parameter.Name)).Append("</td><td>")
+                    .Append(WebUtility.HtmlEncode(parameter.Value.GetRawText())).Append("</td></tr>");
+            section.Append("</tbody></table></details>");
+        }
+        foreach (string model in new[] { "Rules1", "Rules2" })
+            section.Append("<h3>").Append(model).Append(" · скоринг</h3><pre>")
+                .Append(WebUtility.HtmlEncode(Catalog.Scoring(model).GetRawText())).Append("</pre>");
+        section.Append("</section>");
+        return html.Replace("<main>", "<main>" + section, StringComparison.Ordinal);
     }
 
     public static bool TryOpenExternal(out string fallbackReason)
@@ -59,9 +80,14 @@ internal sealed class BreezeHelpWindow : Window
 
         try
         {
+            string html = File.ReadAllText(helpPath);
+            string baseUri = new Uri(Path.GetFullPath(helpPath)).AbsoluteUri;
+            html = html.Replace("<head>", "<head><base href=\"" + WebUtility.HtmlEncode(baseUri) + "\">", StringComparison.OrdinalIgnoreCase);
+            string renderedPath = Path.Combine(Path.GetTempPath(), $"BreezeHelp-{Environment.ProcessId}.html");
+            File.WriteAllText(renderedPath, WithLiveParameters(html), Encoding.UTF8);
             Process.Start(new ProcessStartInfo
             {
-                FileName = helpPath,
+                FileName = renderedPath,
                 UseShellExecute = true
             });
             fallbackReason = string.Empty;

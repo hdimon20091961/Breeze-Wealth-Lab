@@ -34,30 +34,48 @@ The accepted presentation values and documented exceptions are collected in
 
 ## Current controls
 
-- Default visible range: 200 bars, aligned to the most recent observation.
-- Minimum visible range: 20 bars.
+- Default visible range: 48 bars, aligned to the most recent observation.
+- Minimum visible range: 8 bars (or all available bars when history is shorter).
 - Holding either navigation button repeats after 350 ms, then every 100 ms;
-  each repeat uses the same 20-bar step and the existing history bounds.
+  each repeat moves to the adjacent member of
+  `8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, ...` within the history bounds.
+- The visible-bar value is an editable integer field. Enter or focus loss commits
+  any exact value from 8 through the number of available bars; Escape restores
+  the current value. From an arbitrary manual value, minus/plus chooses the
+  nearest lower/higher member of the discrete sequence. Committing an exact
+  value retains the current right edge; subsequent minus/plus actions use the
+  cursor anchor described below.
 - Trading Ensemble Forecast accepts exact integer input (0–100), committed on
   Enter or focus loss; Escape restores the current value. Its repeat buttons
-  use a 5-day step with the same timing. Calculation waits for 350 ms of quiet.
+  use a 5-day step with the same timing. Its startup value is 5. Calculation
+  waits for 350 ms of quiet.
 - Selecting a Market Setup rule resets all plotted layers to that rule's needs.
   Manual additions last until the next rule selection. Its cursor description
   contains only the date and rule value; current series values stay in the footer.
 - Indicator and ATRP plots redraw on the inner Canvas size change, including
   compact rows below the old 90/70-pixel outer-frame thresholds. Never retain
   geometry from a previous larger pane or arrange the Canvas manually in tests.
-- Wheel and plus/minus increment: exactly 20 bars per user action. Keep this
-  value in the shared `VisibleBarStep` constant; do not duplicate a literal in
-  individual chart controls.
+- Wheel and plus/minus use the same adjacent-member sequence and the same
+  cursor-anchored viewport calculation.
+- The history slider is 212 px wide. Its left edge is unchanged from the former
+  196 px layout; the extra 16 px extend only to the right by consuming the
+  existing gap before the end glyph.
+- The standalone `»│` end glyph retains its previous screen position and its
+  established 18 px visual size. Its tooltip uses the standard control font.
+  Clicking the glyph, or double-clicking the slider thumb itself, moves the
+  authoritative viewport to the latest available date without recalculation.
 - Slider small change: 10 bars.
 - Slider large change: 100 bars.
 - The S&P 500 SMA(200) breadth series is the master navigation timeline.
-- Plus/minus buttons preserve the current right edge.
-- Mouse-wheel zoom preserves the newest observation and all right-side forecast
-  space while the viewport is already aligned to the right edge. Away from the
-  right edge it is anchored at the current cursor date and falls back to the
-  center of the viewport.
+- Wheel and plus/minus preserve the current cursor date at its relative screen
+  position and fall back to the viewport center when no cursor is available.
+  The calculation uses only real trading-bar intervals; axis padding and
+  forecast gaps never participate in the viewport arithmetic. First calculate
+  the candidate range around that anchor, then shift the whole range inside the
+  real history only when it crosses the first or last bar. After integer
+  rounding, the anchor date must still belong to the new range.
+  Reaching the last bar must not permanently lock later zoom-in operations to
+  the right edge, and navigation must not add dynamic empty slots beyond history.
 - Left-button horizontal drag pans the same shared position used by the history slider.
 
 ## Participating charts
@@ -70,6 +88,11 @@ Every horizontal viewport change must be applied to:
 - Fuzzy map;
 - Trading Ensemble (SPY/EMA, ensemble percentages, package deciles, and the selectable active-decile/active-ensemble count);
 - Titanic;
+- Nasdaq Repair/VXN: one persisted selector switches between Nasdaq Repair
+  (SPY/QQQ price, Nasdaq Up Issues and Up Volume) and VXN Reversal
+  (the same price/EMA pane plus VXN Range Rank(8), thresholds 98/25 and the
+  nine-session active background). Both modes retain the authoritative viewport
+  and cursor; switching is render-only and never reloads or recalculates data.
 - Sentiment (SPY price/EMA pane and the normalized indicator pane);
 - Zweig;
 - Market Setup (SPY/rule lifecycle pane and the normalized indicator pane).
@@ -102,7 +125,7 @@ MyRSI labels and scale are shown only on the right.
 
 The participating controls are currently updated by `BreezeWindow.ApplyHistoryViewport`.
 The visible tab order is Fuzzy map, Trading Ensemble, All breadths, Contango,
-Titanic, Zweig, Sentiment, then Market Setup.
+Titanic, Zweig, Nasdaq Repair, Sentiment, then Market Setup.
 The Sentiment tab uses the same SPY price rendering as the other price panes and a
 separate indicator pane. Its current renderer auto-scales the visible selected
 values after clipping to `-1..+1`; clipping of out-of-range source values is an
@@ -224,16 +247,35 @@ the green dashed 50% reference. Scoring classification is disabled and has no
 toolbar control. A three-position combo changes the fourth pane and the profit
 calculation without rerunning inference. `Active Deciles` is the default and sums
 each selected package's deciles at or above 50. `Ensembles 0–10` converts every
-selected package to the proportional 0..10 position used by reference mode 0,
-then averages available packages. `Ensembles 0/10` assigns each package either
-all ten units when Ensemble % is at least 50, or zero units below 50, then averages
-available packages. Both ensemble modes use the fixed vertical range 0..10;
+selected package to the proportional 0..10 position used by reference mode 0 and
+sums the available packages. `Ensembles 0/10` assigns each package either all ten
+units when Ensemble % is at least 50, or zero units below 50, and also sums the
+available packages. All three modes use the dynamic vertical range from zero to
+`10 × selected available packages`;
 the title switches between `Без люстры / С люстрой · Децили`, `Без люстры / С люстрой · Ансамбли`, and
-`Без люстры / С люстрой · Ансамбли 0/10`. Decile mode uses the physical range from zero to
-`10 × selected packages`; both ensemble modes use 0..10. Therefore line height is
-directly comparable with the displayed percentage. The last annotation shows both
+`Без люстры / С люстрой · Ансамбли 0/10`. Therefore line height is directly
+comparable with the displayed percentage. The last annotation shows both
 values as `Без люстры: N (P.P%) · С люстрой: N (P.P%)` for the latest real SPY date. The
 missing future slot is not treated as a zero count.
+The first white analysis card follows the selected active-series mode. In
+`Ensembles 0–10` it totals added or removed position units; in `Ensembles 0/10`
+it counts added or removed active packages; in `Active Deciles` it counts
+deciles crossing 50 in either direction. All three use SPY Close scenarios
+`-2%, -1%, 0%, +1%, +2%`. The compact table has one row per scenario and the
+columns `Добавится`, `Уберётся`, and net `Итог`; the summary above it counts
+unique positions capable of changing in at least one scenario. When none can
+change the card shows the mode-specific no-change message. Decile scenarios
+reuse the same ranked models and canonical ten-decile grouping as the
+historical decile lines.
+The SPY and ensemble forecast scales use the common 400 ms hover unit twice:
+their explanatory popup opens after `2 × 400 ms`, while existing active-line
+popups retain one 400 ms unit.
+The ensemble forecast band is the aggregate envelope across all selected
+ensembles and all five SPY scenarios, not a per-ensemble band. Only indicators
+derived from SPY Close are recalculated. External inputs, including Fear &
+Greed, are held at their values from the latest known close; new external values
+can therefore change the realized range. The slider-thumb reminder also opens
+after `2 × 400 ms` and explains that a double-click moves to the latest date.
 Trading-ensemble pane titles are drawn inside their panes in the same visual
 style as the Contango chart titles. Its white toolbar contains the three compact
 TorchSharp4GPU/TorchSharp/Encog directory selectors followed by their 3/4/2 package
@@ -247,11 +289,12 @@ pane, including its scale-label area. The multi-pane control itself has no
 second outer frame or margin around those cards. Each pane reserves a title
 header matching Contango: 14-point semibold title at the upper left; the S&P
 pane also shows `Last: 0.00` at the upper right in 11-point text. Each plot has
-a distinct 0.9-pixel dark right-axis line, 10-point scale labels in the same
-color, and two empty date slots so the final bar stops before the axis. When a
-next-bar forecast is present, all of its markers and price/ensemble gradient
-scales are placed exactly two ordinary bar intervals to the right of the last
-real bar, while the right-axis padding remains separate. Each
+a distinct 0.9-pixel dark right-axis line and 10-point scale labels in the same
+color. An interior historical range has no empty date slots: its final real bar
+uses the rightmost data coordinate. Only a range containing the true final
+history bar reserves the two right-axis slots. When a next-bar forecast is
+present there, all of its markers and price/ensemble gradient scales are placed
+exactly two ordinary bar intervals to the right of the last real bar. Each
 pane has three internal horizontal
 guides (five integer scale levels including its top and bottom borders) and
 matching scale labels on both the left and right. The 50% guide in the Ensemble
@@ -319,7 +362,8 @@ must never replace a newer calculation.
 The same layout file stores every user-adjustable divider position: Fuzzy, the
 three Trading Ensemble pane boundaries, All breadths/ATRP, both Full-grid
 boundaries, the vertical and horizontal Contango proportions, Titanic, Zweig,
-Sentiment, and both Market Setup boundaries. Values are normalized ratios rather than
+the two Nasdaq Repair pane boundaries, its analysis/chart divider and its
+SPY/QQQ visibility choices, Sentiment, and both Market Setup boundaries. Values are normalized ratios rather than
 pixels, are saved when dragging ends and again when the window unloads, and are
 written through a temporary file before atomic replacement.
 Fuzzy map reserves the left one-quarter column for a compact cursor-date market
@@ -332,6 +376,11 @@ is derived exclusively from already calculated nearest-date points and must not
 trigger calculations or provider requests. Historical 20-bar Phase and EMA
 outcome summaries are also precomputed during Calculate 12 years; cursor motion
 only selects the matching summary.
+Nasdaq Repair uses the same left-card palette, copy affordance and five-pixel
+brown divider, but its report is deliberately limited to the Nasdaq Repair
+event, current Up Issues/Up Volume values, age and research interpretation.
+Its divider ratio is persisted independently. Wheel input over this report
+scrolls it and never changes the shared viewport.
 The explanation column begins with a MODEL POSITION card synchronized to the
 same cursor date. It uses the already calculated Hold and VIX/SVXY points to show
 the ten-contract target, prior-trading-day comparison, action, strongest support,
@@ -374,7 +423,7 @@ depends on the Contango tab remaining selected.
 
 `BreadthChart` (including the Market Setup price pane), `AtrpChart`,
 `FuzzyStateChart`, `TitanicChart`, `SentimentChart`,
-`ZweigChart`, and `TradingEnsembleChart` publish cursor-date changes to the common
+`ZweigChart`, `NasdaqRepairChart`, and `TradingEnsembleChart` publish cursor-date changes to the common
 `BreezeWindow.UpdateCursorValues` path. The cursor date and bottom value rows must
 remain synchronized when moving between charts and tabs.
 
@@ -387,7 +436,7 @@ single click on a chart releases the pin before ordinary navigation resumes.
 Clicks in the Fuzzy explanation panel do not release the pin.
 
 The mouse wheel is routed by the surface under the pointer. Over a chart it
-zooms the shared viewport by `VisibleBarStep`. Anywhere over the left Fuzzy
+zooms the shared viewport to the adjacent allowed bar count. Anywhere over the left Fuzzy
 explanation panel, including its title and MODEL POSITION card, it scrolls the
 explanation text and must not zoom the chart. Do not use a generic ancestor
 `ScrollViewer` test here: the WPF `TabControl` template can contain its own
@@ -427,9 +476,12 @@ Horizontal ranges are shared. Vertical scales and left/right axes remain chart-s
 5. Rapid input remains responsive and does not cause repeated full redraws.
 6. Navigation performs no market-data request, indicator calculation, or export.
 7. Each chart preserves independent vertical auto-scaling and its configured left/right axes.
-8. One wheel action, one minus click, and one plus click each change the visible
-   range by exactly 20 bars and keep every participating panel on the same start
-   and end dates.
+8. One wheel action, one minus click, and one plus click each move to the adjacent
+   allowed visible-bar count and keep every participating panel on the same start
+   and end dates. After reaching a history boundary, reversing the zoom preserves
+   the real-bar anchor instead of remaining locked to that boundary. Every new
+   range must contain the anchor date; a cursor renderer must never substitute a
+   neighboring visible date for an absent anchor.
 9. Fuzzy and Contango show identical VIX/SVXY values and colors for the same
    cursor date before and after zoom, pan, tab changes, and resize, even though
    Contango places both ribbons under the lower-left SVXY chart and no ribbon
@@ -468,9 +520,10 @@ Horizontal ranges are shared. Vertical scales and left/right axes remain chart-s
     dated `D` comes from the signal formed on the preceding loaded SPY trading bar;
     it is not shifted by a calendar-day guess. `Last` contains both
     exact-date counts plus their percentages of available selected-package deciles.
-    `Ensembles 0–10` shows the mean proportional position on a fixed 0..10 scale.
+    `Ensembles 0–10` shows the sum of proportional package positions.
     `Ensembles 0/10` switches each available package between 0 and 10 at the 50%
-    barrier and shows their mean. The same mode drives each package's Profit row,
+    barrier and shows their sum. Both use a `10 × package count` scale. The same
+    mode drives each package's Profit row,
     while source `Str%` remains unchanged. Switching must not rerun inference or
     alter the shared viewport. The left header shows the latest exact-date values as
     `Ансамбли: Без люстры P.P% · С люстрой P.P% · Stop NN.NN`, without a redundant Price
@@ -482,8 +535,9 @@ Horizontal ranges are shared. Vertical scales and left/right axes remain chart-s
     The trading-mode description in the efficiency card wraps by words and reflows
     whenever the left analysis column is resized; it must never be clipped or ellipsized.
 20. Every Trading Ensemble pane matches the Contango axis treatment: a dark
-    right-axis line, 10-point labels in the same color, and right padding before
-    the last bar. Its S&P header contains both `S&P 500 (SPY)` and the latest
+    right-axis line and 10-point labels in the same color. Right-side forecast
+    padding is present only at the true history end; interior historical ranges
+    use the complete data width. Its S&P header contains both `S&P 500 (SPY)` and the latest
     visible close. The tab has no redundant outer chart frame.
 21. Selecting Trading Ensemble hides only the two cursor-value rows. The
     standard `minus / visible bars / plus / history slider / date range` group

@@ -1,10 +1,34 @@
 param(
     [string]$WealthLabDirectory = 'C:\Program Files\Quantacula, LLC\WealthLab 8',
     [switch]$BreezeOnly,
-    [string]$LayoutDirectory = (Join-Path $env:APPDATA 'WealthLab8')
+    [string]$LayoutDirectory = (Join-Path $env:APPDATA 'WealthLab8'),
+    [switch]$SkipBuild
 )
 
 $ErrorActionPreference = 'Stop'
+
+# There must be exactly one deployable Breeze artifact.  Always refresh that
+# canonical x64 output before elevation/copying, so an older bin\x64 build can
+# never be installed after somebody compiled the default configuration.
+if (-not $SkipBuild) {
+    $builds = @(@{
+        Project = Join-Path $PSScriptRoot 'Breeze\Breeze.csproj'
+        Arguments = @('-c', 'Release', '-p:Platform=x64', '--no-restore')
+    })
+    if (-not $BreezeOnly) {
+        $builds += @{
+            Project = Join-Path $PSScriptRoot 'Breeze.Strategies\Breeze.Strategies.csproj'
+            Arguments = @('-c', 'Release', '--no-restore')
+        }
+    }
+    foreach ($build in $builds) {
+        [string[]]$dotnetArguments = @('build', $build.Project) + $build.Arguments
+        & dotnet @dotnetArguments
+        if ($LASTEXITCODE -ne 0) {
+            throw "Canonical deployment build failed: $($build.Project)"
+        }
+    }
+}
 
 $currentIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $currentPrincipal = [Security.Principal.WindowsPrincipal]::new($currentIdentity)
@@ -18,6 +42,7 @@ if (-not $currentPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Adm
         $elevationArguments += @('-WealthLabDirectory', ('"' + $WealthLabDirectory + '"'))
     }
     if ($BreezeOnly) { $elevationArguments += '-BreezeOnly' }
+    $elevationArguments += '-SkipBuild'
     if ($PSBoundParameters.ContainsKey('LayoutDirectory')) {
         $elevationArguments += @('-LayoutDirectory', ('"' + $LayoutDirectory + '"'))
     }
@@ -40,6 +65,9 @@ $files = @(@{
     Source = Join-Path $PSScriptRoot 'Breeze\bin\x64\Release\net8.0-windows\BreezeRules.json'
     Destination = Join-Path $WealthLabDirectory 'BreezeRules.json'
 }, @{
+    Source = Join-Path $PSScriptRoot 'Breeze\bin\x64\Release\net8.0-windows\BreezeRules2.json'
+    Destination = Join-Path $WealthLabDirectory 'BreezeRules2.json'
+}, @{
     Source = Join-Path $PSScriptRoot 'Breeze\bin\x64\Release\net8.0-windows\BreezeEventCatalog.json'
     Destination = Join-Path $WealthLabDirectory 'BreezeEventCatalog.json'
 }, @{
@@ -57,7 +85,13 @@ try {
             throw "Build file missing: $($file.Source)"
         }
     }
-    $catalogue = Get-Content -LiteralPath $files[-1].Source -Raw | ConvertFrom-Json
+    $catalogueFile = $files | Where-Object {
+        [System.IO.Path]::GetFileName($_.Source) -eq 'BreezeEventCatalog.json'
+    } | Select-Object -First 1
+    if ($null -eq $catalogueFile) {
+        throw 'BreezeEventCatalog.json is missing from the deployment set.'
+    }
+    $catalogue = Get-Content -LiteralPath $catalogueFile.Source -Raw | ConvertFrom-Json
     if ($catalogue.entries.Count -ne $catalogue.counts.catalogue) {
         throw 'General catalogue entry count is inconsistent.'
     }
@@ -112,6 +146,12 @@ try {
             ContangoTopRatio = 0.6666666667
             TitanicTopRatio = 0.68
             ZweigTopRatio = 0.68
+            NasdaqRepairPriceShare = 0.58
+            NasdaqRepairIssuesShare = 0.21
+            NasdaqRepairAnalysisRatio = 0.25
+            NasdaqRepairShowSpy = $true
+            NasdaqRepairShowQqq = $false
+            NasdaqRepairMode = 'Repair'
             SentimentTopRatio = 0.6666666667
             MarketSetupAnalysisRatio = 0.42
             MarketSetupTopRatio = 0.6666666667

@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 namespace BreezeVL;
 
 internal sealed record TitanicPoint(
@@ -30,13 +31,13 @@ internal sealed record TitanicSeries(
 
 internal static class TitanicSyndromeCalculator
 {
-    public const int AnnualHighLookback = 252;
-    public const int RecentHighWindow = 7;
-    public const double HighTolerancePercent = 3.0;
-    public const int PersistentDays = 7;
-    public const bool UseBreadthFilter = false;
-    public const double BreadthThreshold = 35.0;
-    public const int MinimumValidMembers = 80;
+    public static readonly int AnnualHighLookback = Catalog.Int("Titanic", "AnnualHighLookback");
+    public static readonly int RecentHighWindow = Catalog.Int("Titanic", "RecentHighWindow");
+    public static readonly double HighTolerancePercent = Catalog.Number("Titanic", "HighTolerancePercent");
+    public static readonly int PersistentDays = Catalog.Int("Titanic", "PersistentDays");
+    public static readonly bool UseBreadthFilter = Catalog.Bool("Titanic", "UseBreadthFilter");
+    public static readonly double BreadthThreshold = Catalog.Number("Titanic", "BreadthThreshold");
+    public static readonly int MinimumValidMembers = Catalog.Int("Titanic", "MinimumValidMembers");
 
     public static TitanicSeries Calculate(
         PriceSeries qqq,

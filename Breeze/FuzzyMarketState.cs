@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 namespace BreezeVL;
 
 internal enum MarketZone
@@ -57,10 +58,13 @@ internal sealed record FuzzyMarketStateSeries(IReadOnlyList<FuzzyMarketStatePoin
 
 internal static class FuzzyMarketStateCalculator
 {
-    private const int PricePeakWindow = 252;
-    private const int BreadthPeakWindow = 63;
-    private const int ShortMomentumWindow = 5;
-    private const int MediumMomentumWindow = 10;
+    private static readonly int PricePeakWindow = Catalog.Int("Fuzzy", "PricePeakWindow");
+    private static readonly int BreadthPeakWindow = Catalog.Int("Fuzzy", "BreadthPeakWindow");
+    private static readonly int ShortMomentumWindow = Catalog.Int("Fuzzy", "ShortMomentumWindow");
+    private static readonly int MediumMomentumWindow = Catalog.Int("Fuzzy", "MediumMomentumWindow");
+
+    private static readonly System.Text.Json.JsonElement Parameters = Catalog.Section("Fuzzy");
+    private static double FuzzyParameter(string name, int index) => Parameters.GetProperty(name)[index].GetDouble();
 
     public static FuzzyMarketStateSeries Calculate(
         PriceSeries price,
@@ -101,7 +105,7 @@ internal static class FuzzyMarketStateCalculator
                 .Take(index - priceStart + 1)
                 .Max(item => priceByDate[item].Close);
             double drawdown = rollingPeak > 0 ? Math.Max(0.0, 1.0 - spy.Close / rollingPeak) : 0.0;
-            int recentDeclineStart = Math.Max(0, index - 15);
+            int recentDeclineStart = Math.Max(0, index - Catalog.Int("Fuzzy", "RecentDeclineLookback"));
             double recentLow = dates
                 .Skip(recentDeclineStart)
                 .Take(index - recentDeclineStart + 1)
@@ -115,96 +119,96 @@ internal static class FuzzyMarketStateCalculator
             double b100Delta5 = Difference(sp100ByDate, dates, index, ShortMomentumWindow, point => point.Close);
             double b200Delta5 = Difference(sp200ByDate, dates, index, ShortMomentumWindow, point => point.Close);
             double ndDelta5 = Difference(nasdaqByDate, dates, index, ShortMomentumWindow, point => point.Close);
-            double breadthDelta5 = 0.35 * b50Delta5 + 0.30 * b100Delta5 + 0.25 * b200Delta5 + 0.10 * ndDelta5;
+            double breadthDelta5 = FuzzyParameter("breadthDelta5", 0) * b50Delta5 + FuzzyParameter("breadthDelta5", 1) * b100Delta5 + FuzzyParameter("breadthDelta5", 2) * b200Delta5 + FuzzyParameter("breadthDelta5", 3) * ndDelta5;
 
-            double extreme50 = FallingShoulder(b50, 4.0, 24.0);
-            double extreme100 = FallingShoulder(b100, 8.0, 30.0);
-            double extreme200 = FallingShoulder(b200, 12.0, 34.0);
-            double extremeNasdaq = FallingShoulder(nd100, 8.0, 32.0);
-            double broadLow = 0.35 * extreme50 + 0.30 * extreme100 +
-                              0.25 * extreme200 + 0.10 * extremeNasdaq;
+            double extreme50 = FallingShoulder(b50, FuzzyParameter("extreme50", 0), FuzzyParameter("extreme50", 1));
+            double extreme100 = FallingShoulder(b100, FuzzyParameter("extreme100", 0), FuzzyParameter("extreme100", 1));
+            double extreme200 = FallingShoulder(b200, FuzzyParameter("extreme200", 0), FuzzyParameter("extreme200", 1));
+            double extremeNasdaq = FallingShoulder(nd100, FuzzyParameter("extremeNasdaq", 0), FuzzyParameter("extremeNasdaq", 1));
+            double broadLow = FuzzyParameter("broadLow", 0) * extreme50 + FuzzyParameter("broadLow", 1) * extreme100 +
+                              FuzzyParameter("broadLow", 2) * extreme200 + FuzzyParameter("broadLow", 3) * extremeNasdaq;
 
-            double fastWeak = FallingShoulder(b50, 20.0, 55.0);
-            double mediumWeak = FallingShoulder(b100, 18.0, 55.0);
-            double slowWeak = FallingShoulder(b200, 15.0, 50.0);
-            double slowStrong = RisingShoulder(b200, 50.0, 78.0);
-            double deepDrawdown = RisingShoulder(drawdown, 0.07, 0.28);
-            double breadthFalling = RisingShoulder(-breadthDelta5, 0.5, 11.0);
-            double breadthRecovering = RisingShoulder(breadthDelta5, 0.5, 11.0);
-            double priceRecovering = RisingShoulder(priceReturn5, 0.0, 0.065);
-            double priceRollingOver = RisingShoulder(-priceReturn5, 0.0, 0.055);
-            double priceDeclining = RisingShoulder(-priceReturn10, 0.01, 0.14);
+            double fastWeak = FallingShoulder(b50, FuzzyParameter("fastWeak", 0), FuzzyParameter("fastWeak", 1));
+            double mediumWeak = FallingShoulder(b100, FuzzyParameter("mediumWeak", 0), FuzzyParameter("mediumWeak", 1));
+            double slowWeak = FallingShoulder(b200, FuzzyParameter("slowWeak", 0), FuzzyParameter("slowWeak", 1));
+            double slowStrong = RisingShoulder(b200, FuzzyParameter("slowStrong", 0), FuzzyParameter("slowStrong", 1));
+            double deepDrawdown = RisingShoulder(drawdown, FuzzyParameter("deepDrawdown", 0), FuzzyParameter("deepDrawdown", 1));
+            double breadthFalling = RisingShoulder(-breadthDelta5, FuzzyParameter("breadthFalling", 0), FuzzyParameter("breadthFalling", 1));
+            double breadthRecovering = RisingShoulder(breadthDelta5, FuzzyParameter("breadthRecovering", 0), FuzzyParameter("breadthRecovering", 1));
+            double priceRecovering = RisingShoulder(priceReturn5, 0.0, FuzzyParameter("priceRecovering", 0));
+            double priceRollingOver = RisingShoulder(-priceReturn5, 0.0, FuzzyParameter("priceRollingOver", 0));
+            double priceDeclining = RisingShoulder(-priceReturn10, FuzzyParameter("priceDeclining", 0), FuzzyParameter("priceDeclining", 1));
             double stabilization = 1.0 - Math.Max(breadthFalling, priceDeclining);
 
             // Technical context added after the author's second walkthrough.  All
             // boundaries are deliberately soft: the chart is a state map, not an
             // order generator.
-            double myRsiLow = FallingShoulder(technical.MyRsiRep, -0.98, -0.68);
-            double myRsiHigh = RisingShoulder(technical.MyRsiRep, 0.68, 0.98);
+            double myRsiLow = FallingShoulder(technical.MyRsiRep, FuzzyParameter("myRsiLow", 0), FuzzyParameter("myRsiLow", 1));
+            double myRsiHigh = RisingShoulder(technical.MyRsiRep, FuzzyParameter("myRsiHigh", 0), FuzzyParameter("myRsiHigh", 1));
             double previousMyRsi = index == 0
                 ? technical.MyRsiRep
                 : technicalByDate[dates[index - 1]].MyRsiRep;
             double previousFastMyRsi = index == 0
                 ? technical.MyRsiRep10
                 : technicalByDate[dates[index - 1]].MyRsiRep10;
-            double priorLow = FallingShoulder(previousMyRsi, -0.98, -0.72);
-            double priorHigh = RisingShoulder(previousMyRsi, 0.72, 0.98);
+            double priorLow = FallingShoulder(previousMyRsi, FuzzyParameter("priorLow", 0), FuzzyParameter("priorLow", 1));
+            double priorHigh = RisingShoulder(previousMyRsi, FuzzyParameter("priorHigh", 0), FuzzyParameter("priorHigh", 1));
             double releaseFromLow = And(
                 priorLow,
-                RisingShoulder(technical.MyRsiRep - previousMyRsi, 0.005, 0.12));
+                RisingShoulder(technical.MyRsiRep - previousMyRsi, FuzzyParameter("releaseFromLow", 0), FuzzyParameter("releaseFromLow", 1)));
             double releaseFromHigh = And(
                 priorHigh,
-                RisingShoulder(previousMyRsi - technical.MyRsiRep, 0.005, 0.12));
+                RisingShoulder(previousMyRsi - technical.MyRsiRep, FuzzyParameter("releaseFromHigh", 0), FuzzyParameter("releaseFromHigh", 1)));
             double previousReleaseFromLow = 0.0;
             double previousReleaseFromHigh = 0.0;
             if (index >= 2)
             {
                 double twoBarsAgoMyRsi = technicalByDate[dates[index - 2]].MyRsiRep;
                 previousReleaseFromLow = And(
-                    FallingShoulder(twoBarsAgoMyRsi, -0.98, -0.72),
-                    RisingShoulder(previousMyRsi - twoBarsAgoMyRsi, 0.005, 0.12));
+                    FallingShoulder(twoBarsAgoMyRsi, FuzzyParameter("priorLow", 0), FuzzyParameter("priorLow", 1)),
+                    RisingShoulder(previousMyRsi - twoBarsAgoMyRsi, FuzzyParameter("releaseFromLow", 0), FuzzyParameter("releaseFromLow", 1)));
                 previousReleaseFromHigh = And(
-                    RisingShoulder(twoBarsAgoMyRsi, 0.72, 0.98),
-                    RisingShoulder(twoBarsAgoMyRsi - previousMyRsi, 0.005, 0.12));
+                    RisingShoulder(twoBarsAgoMyRsi, FuzzyParameter("priorHigh", 0), FuzzyParameter("priorHigh", 1)),
+                    RisingShoulder(twoBarsAgoMyRsi - previousMyRsi, FuzzyParameter("releaseFromHigh", 0), FuzzyParameter("releaseFromHigh", 1)));
             }
-            double recentReleaseFromLow = Math.Max(releaseFromLow, 0.82 * previousReleaseFromLow);
-            double recentReleaseFromHigh = Math.Max(releaseFromHigh, 0.82 * previousReleaseFromHigh);
-            double fastMyRsiLow = FallingShoulder(technical.MyRsiRep10, -0.98, -0.68);
-            double previousFastHigh = RisingShoulder(previousFastMyRsi, 0.72, 0.98);
+            double recentReleaseFromLow = Math.Max(releaseFromLow, FuzzyParameter("recentReleaseFromLow", 0) * previousReleaseFromLow);
+            double recentReleaseFromHigh = Math.Max(releaseFromHigh, FuzzyParameter("recentReleaseFromHigh", 0) * previousReleaseFromHigh);
+            double fastMyRsiLow = FallingShoulder(technical.MyRsiRep10, FuzzyParameter("fastMyRsiLow", 0), FuzzyParameter("fastMyRsiLow", 1));
+            double previousFastHigh = RisingShoulder(previousFastMyRsi, FuzzyParameter("previousFastHigh", 0), FuzzyParameter("previousFastHigh", 1));
             double fastReleaseFromHigh = And(
                 previousFastHigh,
-                RisingShoulder(previousFastMyRsi - technical.MyRsiRep10, 0.005, 0.12));
+                RisingShoulder(previousFastMyRsi - technical.MyRsiRep10, FuzzyParameter("fastReleaseFromHigh", 0), FuzzyParameter("fastReleaseFromHigh", 1)));
             double bothReleaseFromHigh = And(releaseFromHigh, fastReleaseFromHigh);
 
             double bullishEmaOrder = EmaOrderMembership(
                 spy.Close, technical.Ema20, technical.Ema50, technical.Ema100, technical.Ema200);
             double belowEma20 = FallingShoulder(
-                RelativeDistance(spy.Close, technical.Ema20), -0.025, 0.005);
+                RelativeDistance(spy.Close, technical.Ema20), FuzzyParameter("belowEma20", 0), FuzzyParameter("belowEma20", 1));
             double belowEma50 = FallingShoulder(
-                RelativeDistance(spy.Close, technical.Ema50), -0.035, 0.005);
+                RelativeDistance(spy.Close, technical.Ema50), FuzzyParameter("belowEma50", 0), FuzzyParameter("belowEma50", 1));
             double belowEma100 = FallingShoulder(
-                RelativeDistance(spy.Close, technical.Ema100), -0.045, 0.005);
+                RelativeDistance(spy.Close, technical.Ema100), FuzzyParameter("belowEma100", 0), FuzzyParameter("belowEma100", 1));
             double belowEma200 = FallingShoulder(
-                RelativeDistance(spy.Close, technical.Ema200), -0.055, 0.005);
+                RelativeDistance(spy.Close, technical.Ema200), FuzzyParameter("belowEma200", 0), FuzzyParameter("belowEma200", 1));
             double emaDamage = Clamp(
-                0.15 * belowEma20 + 0.25 * belowEma50 +
-                0.27 * belowEma100 + 0.33 * belowEma200);
-            double recentDeepFall = RisingShoulder(recentDrawdown, 0.035, 0.12);
+                FuzzyParameter("emaDamage", 0) * belowEma20 + FuzzyParameter("emaDamage", 1) * belowEma50 +
+                FuzzyParameter("emaDamage", 2) * belowEma100 + FuzzyParameter("emaDamage", 3) * belowEma200);
+            double recentDeepFall = RisingShoulder(recentDrawdown, FuzzyParameter("recentDeepFall", 0), FuzzyParameter("recentDeepFall", 1));
             double deepFallContext = Clamp(
-                0.55 * recentDeepFall + 0.25 * priceDeclining + 0.20 * emaDamage);
+                FuzzyParameter("deepFallContext", 0) * recentDeepFall + FuzzyParameter("deepFallContext", 1) * priceDeclining + FuzzyParameter("deepFallContext", 2) * emaDamage);
 
             double breadthTurnToday = BreadthTurnMembership(
                 sp50ByDate[date], sp100ByDate[date], sp200ByDate[date], nasdaqByDate[date]);
             double breadthTurnPrevious = index == 0 ? 0.0 : BreadthTurnMembership(
                 sp50ByDate[dates[index - 1]], sp100ByDate[dates[index - 1]],
                 sp200ByDate[dates[index - 1]], nasdaqByDate[dates[index - 1]]);
-            double breadthTurnUp = Math.Max(breadthTurnToday, 0.82 * breadthTurnPrevious);
+            double breadthTurnUp = Math.Max(breadthTurnToday, FuzzyParameter("breadthTurnUp", 0) * breadthTurnPrevious);
 
             double previousClose = index == 0 ? spy.Close : priceByDate[dates[index - 1]].Close;
             double trueRange = Math.Max(
                 spy.High - spy.Low,
                 Math.Max(Math.Abs(spy.High - previousClose), Math.Abs(spy.Low - previousClose)));
-            int volatilityStart = Math.Max(0, index - 20);
+            int volatilityStart = Math.Max(0, index - Catalog.Int("Fuzzy", "VolatilityLookback"));
             var priorTrueRanges = new List<double>();
             for (int prior = volatilityStart; prior < index; prior++)
             {
@@ -216,17 +220,17 @@ internal static class FuzzyMarketStateCalculator
             }
             double normalTrueRange = priorTrueRanges.Count == 0 ? trueRange : Median(priorTrueRanges);
             double rangeRatio = normalTrueRange <= 0 ? 0.0 : trueRange / normalTrueRange;
-            double redDay = FallingShoulder(spy.Close - spy.Open, -0.001 * spy.Close, 0.0);
-            double largeRedDay = And(redDay, RisingShoulder(rangeRatio, 1.50, 2.20));
+            double redDay = FallingShoulder(spy.Close - spy.Open, FuzzyParameter("redDay", 0) * spy.Close, 0.0);
+            double largeRedDay = And(redDay, RisingShoulder(rangeRatio, FuzzyParameter("largeRedDay", 0), FuzzyParameter("largeRedDay", 1)));
 
             double bottomPressure = And(deepDrawdown, broadLow);
             double bottomConfirmation = Clamp(
-                0.45 * breadthRecovering +
-                0.35 * priceRecovering +
-                0.20 * stabilization);
-            double dailyPriceTurn = RisingShoulder(priceReturn1, -0.002, 0.018);
+                FuzzyParameter("bottomConfirmation", 0) * breadthRecovering +
+                FuzzyParameter("bottomConfirmation", 1) * priceRecovering +
+                FuzzyParameter("bottomConfirmation", 2) * stabilization);
+            double dailyPriceTurn = RisingShoulder(priceReturn1, FuzzyParameter("dailyPriceTurn", 0), FuzzyParameter("dailyPriceTurn", 1));
             double reversalConfirmation = Clamp(
-                0.55 * breadthTurnToday + 0.25 * dailyPriceTurn + 0.20 * breadthRecovering);
+                FuzzyParameter("reversalConfirmation", 0) * breadthTurnToday + FuzzyParameter("reversalConfirmation", 1) * dailyPriceTurn + FuzzyParameter("reversalConfirmation", 2) * breadthRecovering);
 
             // The author's sequence is explicit: a deep decline is the context;
             // the principal Buy event is the release upward from -1.  A synchronized
@@ -237,76 +241,76 @@ internal static class FuzzyMarketStateCalculator
                 deepFallContext,
                 And(And(myRsiLow, fastMyRsiLow), And(breadthTurnToday, dailyPriceTurn)));
             double releaseBuy = Math.Max(
-                SmoothRamp(releaseEvent, 0.08, 0.45),
+                SmoothRamp(releaseEvent, FuzzyParameter("releaseBuy", 0), FuzzyParameter("releaseBuy", 1)),
                 And(deepFallContext,
-                    Clamp(0.72 * recentReleaseFromLow + 0.28 * Math.Max(reversalConfirmation, breadthTurnUp))));
-            double breadthLeadBuy = SmoothRamp(breadthLeadEvent, 0.24, 0.68);
+                    Clamp(FuzzyParameter("releaseBuy", 2) * recentReleaseFromLow + FuzzyParameter("releaseBuy", 3) * Math.Max(reversalConfirmation, breadthTurnUp))));
+            double breadthLeadBuy = SmoothRamp(breadthLeadEvent, FuzzyParameter("breadthLeadBuy", 0), FuzzyParameter("breadthLeadBuy", 1));
             double buy = Math.Max(releaseBuy, breadthLeadBuy);
             double prepareBuy = And(
                 deepFallContext,
                 And(myRsiLow, reversalConfirmation));
-            prepareBuy *= 1.0 - 0.88 * buy;
+            prepareBuy *= 1.0 - FuzzyParameter("prepareBuySuppression", 0) * buy;
 
             int breadthStart = Math.Max(0, index - BreadthPeakWindow + 1);
             double gap50 = PeakGap(sp50ByDate, dates, breadthStart, index, b50);
             double gap100 = PeakGap(sp100ByDate, dates, breadthStart, index, b100);
             double gap200 = PeakGap(sp200ByDate, dates, breadthStart, index, b200);
             double gapNasdaq = PeakGap(nasdaqByDate, dates, breadthStart, index, nd100);
-            double averagePeakGap = 0.30 * gap50 + 0.30 * gap100 + 0.25 * gap200 + 0.15 * gapNasdaq;
-            double breadthBelowPriorHigh = RisingShoulder(averagePeakGap, 5.0, 28.0);
-            double nearPriceHigh = FallingShoulder(drawdown, 0.015, 0.105);
+            double averagePeakGap = FuzzyParameter("averagePeakGap", 0) * gap50 + FuzzyParameter("averagePeakGap", 1) * gap100 + FuzzyParameter("averagePeakGap", 2) * gap200 + FuzzyParameter("averagePeakGap", 3) * gapNasdaq;
+            double breadthBelowPriorHigh = RisingShoulder(averagePeakGap, FuzzyParameter("breadthBelowPriorHigh", 0), FuzzyParameter("breadthBelowPriorHigh", 1));
+            double nearPriceHigh = FallingShoulder(drawdown, FuzzyParameter("nearPriceHigh", 0), FuzzyParameter("nearPriceHigh", 1));
             double thinning = And(nearPriceHigh, breadthBelowPriorHigh);
             double multiHorizonWeakening = Clamp(
-                0.30 * fastWeak + 0.30 * mediumWeak + 0.25 * slowWeak + 0.15 * breadthFalling);
+                FuzzyParameter("multiHorizonWeakening", 0) * fastWeak + FuzzyParameter("multiHorizonWeakening", 1) * mediumWeak + FuzzyParameter("multiHorizonWeakening", 2) * slowWeak + FuzzyParameter("multiHorizonWeakening", 3) * breadthFalling);
             double technicalRollOver = And(
                 recentReleaseFromHigh,
-                Clamp(0.45 * belowEma20 + 0.35 * breadthFalling + 0.20 * (1.0 - bullishEmaOrder)));
+                Clamp(FuzzyParameter("technicalRollOver", 0) * belowEma20 + FuzzyParameter("technicalRollOver", 1) * breadthFalling + FuzzyParameter("technicalRollOver", 2) * (1.0 - bullishEmaOrder)));
             double strongReduceRiskComplex = And(
                 bothReleaseFromHigh,
                 And(belowEma20, largeRedDay));
             double prepareSell = Math.Max(
-                And(thinning, Math.Max(0.35, 0.65 * breadthFalling + 0.35 * multiHorizonWeakening)),
+                And(thinning, Math.Max(FuzzyParameter("prepareSell", 0), FuzzyParameter("prepareSell", 1) * breadthFalling + FuzzyParameter("prepareSell", 2) * multiHorizonWeakening)),
                 technicalRollOver);
             double reduceRisk = Math.Max(
                 strongReduceRiskComplex,
                 Math.Max(
                     And(thinning, Math.Max(priceRollingOver, And(breadthFalling, multiHorizonWeakening))),
-                    And(emaDamage, Clamp(0.50 * breadthFalling + 0.30 * priceDeclining + 0.20 * recentReleaseFromHigh))));
+                    And(emaDamage, Clamp(FuzzyParameter("reduceRisk", 0) * breadthFalling + FuzzyParameter("reduceRisk", 1) * priceDeclining + FuzzyParameter("reduceRisk", 2) * recentReleaseFromHigh))));
 
             double horizonDisagreement = RisingShoulder(
                 Math.Max(Math.Abs(b50 - b200), Math.Abs(b100 - nd100)),
-                12.0,
-                42.0);
+                FuzzyParameter("horizonDisagreement", 0),
+                FuzzyParameter("horizonDisagreement", 1));
             double fastWeakSlowStrong = And(fastWeak, slowStrong);
             double unresolvedWeakness = And(
-                Clamp(0.45 * fastWeak + 0.35 * mediumWeak + 0.20 * breadthFalling),
+                Clamp(FuzzyParameter("unresolvedWeakness", 0) * fastWeak + FuzzyParameter("unresolvedWeakness", 1) * mediumWeak + FuzzyParameter("unresolvedWeakness", 2) * breadthFalling),
                 1.0 - Math.Max(bottomPressure, thinning));
             double caution = Math.Max(
-                0.80 * horizonDisagreement,
-                Math.Max(0.90 * fastWeakSlowStrong,
-                    Math.Max(0.75 * unresolvedWeakness,
-                        And(myRsiHigh, Math.Max(0.42 * (1.0 - bullishEmaOrder), 0.58 * belowEma20)))));
+                FuzzyParameter("caution", 0) * horizonDisagreement,
+                Math.Max(FuzzyParameter("caution", 1) * fastWeakSlowStrong,
+                    Math.Max(FuzzyParameter("caution", 2) * unresolvedWeakness,
+                        And(myRsiHigh, Math.Max(FuzzyParameter("caution", 3) * (1.0 - bullishEmaOrder), FuzzyParameter("caution", 4) * belowEma20)))));
 
             // A stretched, correctly ordered bull trend suppresses automatic sell
             // interpretation of +1.  It still leaves a visible caution component.
             double bullHoldProtection = And(myRsiHigh, bullishEmaOrder);
-            prepareSell *= 1.0 - 0.72 * bullHoldProtection;
-            reduceRisk *= 1.0 - 0.58 * bullHoldProtection;
+            prepareSell *= 1.0 - FuzzyParameter("prepareSellProtection", 0) * bullHoldProtection;
+            reduceRisk *= 1.0 - FuzzyParameter("reduceRiskProtection", 0) * bullHoldProtection;
 
             // Keep the display neutral unless a state is meaningfully activated. This
             // prevents small everyday oscillations from painting the whole history.
-            double combinedBuy = Gate(buy, 0.20);
-            double strongBuy = SmoothRamp(combinedBuy, 0.62, 0.92);
+            double combinedBuy = Gate(buy, FuzzyParameter("combinedBuy", 0));
+            double strongBuy = SmoothRamp(combinedBuy, FuzzyParameter("strongBuy", 0), FuzzyParameter("strongBuy", 1));
             double ordinaryBuy = Math.Max(
-                Gate(prepareBuy, 0.20),
-                combinedBuy * (1.0 - 0.85 * strongBuy));
+                Gate(prepareBuy, FuzzyParameter("ordinaryBuy", 0)),
+                combinedBuy * (1.0 - FuzzyParameter("ordinaryBuy", 1) * strongBuy));
             buy = strongBuy;
             prepareBuy = Clamp(ordinaryBuy);
-            prepareSell = Gate(prepareSell, 0.22);
-            reduceRisk = Gate(reduceRisk, 0.22);
-            caution = Gate(caution, 0.24);
+            prepareSell = Gate(prepareSell, FuzzyParameter("prepareSellActivation", 0));
+            reduceRisk = Gate(reduceRisk, FuzzyParameter("reduceRiskActivation", 0));
+            caution = Gate(caution, FuzzyParameter("cautionActivation", 0));
             double strongestNonNeutral = new[] { buy, prepareBuy, caution, prepareSell, reduceRisk }.Max();
-            double neutral = Clamp(1.0 - SmoothRamp(strongestNonNeutral, 0.18, 0.72));
+            double neutral = Clamp(1.0 - SmoothRamp(strongestNonNeutral, FuzzyParameter("neutral", 0), FuzzyParameter("neutral", 1)));
 
             var degrees = new Dictionary<MarketZone, double>
             {
@@ -319,9 +323,9 @@ internal static class FuzzyMarketStateCalculator
             };
             MarketZone dominant = degrees.MaxBy(item => item.Value).Key;
             double[] ranked = degrees.Values.OrderByDescending(value => value).ToArray();
-            double confidence = Clamp(ranked[0] * (0.55 + 0.45 * (ranked[0] - ranked[1])));
+            double confidence = Clamp(ranked[0] * (FuzzyParameter("confidence", 0) + FuzzyParameter("confidence", 1) * (ranked[0] - ranked[1])));
             double score = ClampSigned(
-                buy + 0.50 * prepareBuy - 0.50 * prepareSell - reduceRisk);
+                buy + FuzzyParameter("score", 0) * prepareBuy - FuzzyParameter("score", 1) * prepareSell - reduceRisk);
             string rationale = BuildRationale(
                 dominant, drawdown, b50, b100, b200, nd100,
                 breadthDelta5, averagePeakGap, bottomConfirmation,
@@ -398,18 +402,18 @@ internal static class FuzzyMarketStateCalculator
         double price, double ema20, double ema50, double ema100, double ema200)
     {
         double scale = Math.Max(Math.Abs(price), 0.000001);
-        double price20 = SmoothRamp((price - ema20) / scale, -0.008, 0.012);
-        double order20_50 = SmoothRamp((ema20 - ema50) / scale, -0.004, 0.008);
-        double order50_100 = SmoothRamp((ema50 - ema100) / scale, -0.004, 0.010);
-        double order100_200 = SmoothRamp((ema100 - ema200) / scale, -0.006, 0.015);
-        return Clamp(0.22 * price20 + 0.28 * order20_50 + 0.25 * order50_100 + 0.25 * order100_200);
+        double price20 = SmoothRamp((price - ema20) / scale, FuzzyParameter("priceEma20", 0), FuzzyParameter("priceEma20", 1));
+        double order20_50 = SmoothRamp((ema20 - ema50) / scale, FuzzyParameter("order20_50", 0), FuzzyParameter("order20_50", 1));
+        double order50_100 = SmoothRamp((ema50 - ema100) / scale, FuzzyParameter("order50_100", 0), FuzzyParameter("order50_100", 1));
+        double order100_200 = SmoothRamp((ema100 - ema200) / scale, FuzzyParameter("order100_200", 0), FuzzyParameter("order100_200", 1));
+        return Clamp(FuzzyParameter("emaOrderWeights", 0) * price20 + FuzzyParameter("emaOrderWeights", 1) * order20_50 + FuzzyParameter("emaOrderWeights", 2) * order50_100 + FuzzyParameter("emaOrderWeights", 3) * order100_200);
     }
 
     private static double BreadthTurnMembership(
         BreadthPoint sp50, BreadthPoint sp100, BreadthPoint sp200, BreadthPoint nasdaq)
     {
-        static double Up(BreadthPoint point) => SmoothRamp(point.Close - point.Open, -0.25, 3.5);
-        return Clamp(0.30 * Up(sp50) + 0.28 * Up(sp100) + 0.25 * Up(sp200) + 0.17 * Up(nasdaq));
+        static double Up(BreadthPoint point) => SmoothRamp(point.Close - point.Open, FuzzyParameter("breadthTurnThresholds", 0), FuzzyParameter("breadthTurnThresholds", 1));
+        return Clamp(FuzzyParameter("breadthTurnWeights", 0) * Up(sp50) + FuzzyParameter("breadthTurnWeights", 1) * Up(sp100) + FuzzyParameter("breadthTurnWeights", 2) * Up(sp200) + FuzzyParameter("breadthTurnWeights", 3) * Up(nasdaq));
     }
 
     private static double RelativeDistance(double value, double reference) =>

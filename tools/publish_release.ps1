@@ -13,6 +13,7 @@ $sources = [ordered]@{
     'Breeze.Strategies.dll' = Join-Path $root 'Breeze.Strategies\bin\Release\net8.0-windows\Breeze.Strategies.dll'
     'BreezeHelp.html' = Join-Path $root 'Breeze\bin\x64\Release\net8.0-windows\BreezeHelp.html'
     'BreezeRules.json' = Join-Path $root 'Breeze\bin\x64\Release\net8.0-windows\BreezeRules.json'
+    'BreezeRules2.json' = Join-Path $root 'Breeze\bin\x64\Release\net8.0-windows\BreezeRules2.json'
     'BreezeEventCatalog.json' = Join-Path $root 'Breeze\bin\x64\Release\net8.0-windows\BreezeEventCatalog.json'
     'Indicators.JohnEhlers_8Wealth.dll' = Join-Path $root 'release\Indicators.JohnEhlers_8Wealth.dll'
     'Проторговка Torch Sharp_Rules.xml' = Join-Path $root 'release\Проторговка Torch Sharp_Rules.xml'
@@ -24,7 +25,7 @@ foreach ($name in $sources.Keys) {
         if ($actual -ne "$version.0") { throw "Build version mismatch: $name $actual / $version" }
     }
 }
-foreach ($name in @('BreezeRules.json', 'BreezeEventCatalog.json')) {
+foreach ($name in @('BreezeRules.json', 'BreezeRules2.json', 'BreezeEventCatalog.json')) {
     if ((Get-FileHash -LiteralPath $sources[$name]).Hash -ne
         (Get-FileHash -LiteralPath (Join-Path $root "Breeze\$name")).Hash) {
         throw "Build copy is stale: $name"
@@ -37,7 +38,8 @@ foreach ($source in $catalogue.sources) {
     }
 }
 $readme = Join-Path $release 'README.md'
-if ((Get-Content -LiteralPath $readme -First 1) -notin @("# Breeze $version", "# Market Breeze $version")) { throw 'Release README version is stale.' }
+$heading = Get-Content -LiteralPath $readme -First 1
+if ($heading -notmatch ('^# (?:Market )?Breeze ' + [regex]::Escape($version) + '(?:\s|$)')) { throw 'Release README version is stale.' }
 [System.IO.Directory]::CreateDirectory($archive) | Out-Null
 $checksums = foreach ($name in $sources.Keys) {
     $target = Join-Path $archive $name

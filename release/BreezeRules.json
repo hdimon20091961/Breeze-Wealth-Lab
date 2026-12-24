@@ -1,98 +1,101 @@
 {
   "schema_version": "1.2.0",
-  "catalog_version": "1.2.0",
-  "updated": "2026-10-26",
+  "catalog_version": "1.4.0",
+  "updated": "2026-12-03",
   "detector_descriptions_ru": {
-    "T01": "EMA20 > EMA50 > EMA100 > EMA200. Только порядок уровней; цена, наклоны и расстояния не входят в условие.",
-    "T02": "Для EMA20, EMA50, EMA100 и EMA200 сравнивается сегодняшнее значение со значением предыдущего торгового дня. Результат — число выросших EMA, делённое на 4: 0; 0,25; 0,50; 0,75; 1. Все четыре растут только при значении 1.",
-    "T03": "Бычий порядок EMA, рост всех четырёх EMA за день, закрытие выше EMA20, все четыре широты не ниже 50%, ATRP(1) не выше 2%. Число подряд выполненных дней делится на 5 и ограничивается единицей.",
-    "T04": "EMA20 падает, а EMA50/100/200 растут; либо EMA20 и EMA50 падают, а EMA100 и EMA200 растут. Сравнение с предыдущим торговым днём.",
-    "T05": "Сумма положительных расстояний между соседними EMA и положительного расстояния от EMA20 до закрытия делится на цену закрытия и на 10%; результат ограничивается единицей.",
-    "T06": "Бычий порядок EMA; расстояние EMA20 − EMA200 составляет не более 2% цены закрытия.",
-    "T07": "Цена закрытия ниже каждой из EMA20, EMA50, EMA100 и EMA200.",
-    "T08": "Падение от максимума закрытий за последние 252 торговых дня делится на 20%; результат ограничивается единицей.",
-    "T09": "Число начал нисходящих волн за последние 20 баров делится на 3. Волна начинается при падении не менее 1%; новая волна возможна после отскока не менее 1%.",
-    "T10": "Падение от максимального закрытия в загруженной истории делится на 20%. Это максимум доступной истории, а не гарантированный исторический максимум инструмента.",
-    "E01": "Доля EMA20/50/100/200, которые цена пересекла вниз на закрытии. На каждом из двух дней цена сравнивается с EMA этого же дня.",
-    "E02": "Доля EMA20/50/100/200, ниже которых был минимум дня, но на уровне или выше которых день закрылся.",
-    "E03": "Вчера закрытие было не ниже обеих EMA20 и EMA50, сегодня — ниже обеих.",
-    "E04": "После пробоя EMA20 прошло не более четырёх баров; закрытие удерживается не ниже EMA50. Возврат закрытия на EMA20 или выше завершает состояние.",
-    "E05": "Доля EMA20/50/100/200, которые цена пересекла вверх на закрытии.",
-    "E06": "Число пересечений EMA вверх минус число пересечений вниз, делённое на 4. Проверяются пары 20/50, 50/100, 100/200 и 50/200.",
-    "E07": "Закрытие пересекло EMA100 вниз после положения между EMA100 и EMA50; в предшествующие 20 баров уже было закрытие ниже EMA100.",
-    "R01": "Проверяются MyRSI_rep(14,8) + AGC(77) и MyRSI_rep(10,8) + AGC(77). Нижнее насыщение: значение ≤ −0,999. Результат 0,5 означает насыщение одной серии, 1 — обеих. Само по себе насыщение не является сигналом покупки.",
-    "R02": "Для MyRSI_rep(14,8) и MyRSI_rep(10,8), обеих с AGC(77), проверяется значение ≥ +0,999. Результат — доля серий в верхнем насыщении. Это не самостоятельный сигнал продажи.",
-    "R03": "Доля двух серий MyRSI_rep с AGC(77), которые вышли вверх из нижнего насыщения: вчера ≤ −0,999, сегодня > −0,999.",
-    "R04": "Доля двух серий MyRSI_rep с AGC(77), которые вышли вниз из верхнего насыщения: вчера ≥ +0,999, сегодня < +0,999.",
-    "R05": "Число пересечений нуля вверх минус число пересечений нуля вниз, делённое на 2; используются обе серии MyRSI_rep с AGC(77).",
-    "R06": "Быстрый MyRSI_rep(10,8) с AGC(77) выше нуля, медленный MyRSI_rep(14,8) с AGC(77) ещё не выше нуля. Отдельно сохраняется задержка пересечений.",
-    "R07": "+1, если обе серии MyRSI_rep с AGC(77) в верхнем насыщении; −1, если обе в нижнем; иначе 0.",
-    "R08": "Обе серии MyRSI_rep с AGC(77) вчера были ≥ +0,999, а сегодня обе ниже +0,999.",
-    "B01": "Среднее значение четырёх рядов широты делится на 100. Отдельные значения рядов сохраняются.",
-    "B02": "Средняя степень нижнего насыщения трёх широт: SMA50 — диапазон 3–8%, SMA100 — 7–12%, SMA200 — 10–20%. Каждая степень ограничена диапазоном 0…1.",
-    "B03": "Для широты S&P 500 выше SMA200 рассчитывается (15 − широта) / 10; результат ограничен диапазоном 0…1.",
-    "B04": "Доля четырёх рядов широты, закрытие которых выше закрытия предыдущего торгового дня.",
-    "B05": "Доля четырёх рядов широты с закрытием выше открытия по их собственным дневным свечам.",
-    "B06": "Вчера был выход MyRSI из нижнего насыщения либо зелёное восстановление после падающего бара. Сегодня растут минимум два ряда широты, а цена закрытия не ниже вчерашней.",
-    "B07": "Цена обновила максимум закрытий за 20 баров. Результат — доля рядов широты, уступающих своим значениям на предыдущем 20-барном пике цены.",
-    "B08": "Цена тестирует или пробивает прошлый минимум закрытий с допуском 0,5%. Прошлый минимум был 3–20 баров назад, между минимумами был отскок минимум 1%. Результат — доля улучшившихся рядов широты.",
-    "B09": "Доля рядов широты, которые снижались от дня −10 до дня −5, затем не снижались до текущего дня и не обновляли минимум последние три бара.",
-    "B10": "Широта SMA50 ниже 50%, широта SMA200 не ниже 50% и растёт относительно предыдущего дня.",
-    "B11": "Среднее положительное дневное изменение четырёх рядов широты делится на 10 процентных пунктов; отрицательные изменения заменяются нулём, результат ограничивается единицей.",
-    "B12": "Широта Nasdaq растёт, а среди трёх широт S&P растут менее двух. Проверяется только текущее наблюдение.",
-    "B13": "Широта SMA200 не ниже 60%; размах её значений за 10 баров не превышает 5 процентных пунктов, цена за эти 10 баров выросла.",
-    "B14": "При текущей просадке не менее 3% в прошлых 252 барах ищется завершённая 20-барная коррекция близкой глубины с допуском 2 процентных пункта. Среднее ухудшение широты делится на 20 процентных пунктов.",
-    "P01": "Изменение от открытия до закрытия в процентах делится на 2 с сохранением знака; результат ограничен диапазоном −1…+1.",
-    "P02": "Зелёная свеча, минимум ниже минимума предыдущего дня, нижняя тень составляет не менее 40% полного диапазона свечи.",
-    "P03": "ATRP(1) делится на медиану ATRP(1) предыдущих 20 баров, затем вычитается 1; результат ограничен диапазоном 0…1. Это всплеск волатильности без направления.",
-    "P04": "Минимум текущего дня выше максимума максимумов предыдущих пяти баров: полный ценовой разрыв вверх.",
-    "P05": "Серия из двух или трёх одноцветных свечей. Изменение от открытия первой до закрытия последней делится на 3% с сохранением знака и ограничивается диапазоном −1…+1.",
-    "P06": "Тело не больше 20% диапазона свечи, нижняя тень не меньше 40%, широта SMA50 ниже 20% и растёт. Свеча с нулевым диапазоном не образует фигуру.",
-    "V01": "Для двух ближайших реальных фьючерсов VIX рассчитывается гиперболический тангенс от 100 × (второй / первый − 1) / 5. Интерполяция 30/60 дней здесь не используется.",
-    "V02": "Число растущих соседних пар фьючерсов VIX минус число падающих пар делится на общее число пар. Берутся реальные контракты со сроком до 180 дней.",
-    "V03": "Спред двух ближайших фьючерсов VIX отрицателен, а средний спред остальных соседних пар не ниже −0,5%.",
-    "V04": "Вчера ближайший спред VIX был неотрицательным, сегодня стал отрицательным. Дни смены ближайшего контракта исключены.",
-    "V05": "Вчера ближайший спред VIX был неположительным, сегодня стал положительным. Дни смены ближайшего контракта исключены.",
-    "V06": "Отношение текущего VIX к ближайшему фьючерсу минус 1 делится на 0,2; результат ограничен диапазоном −1…+1.",
-    "V07": "До экспирации ближайшего фьючерса VIX осталось не более трёх календарных дней. Это контекстный признак.",
-    "V08": "Вчера VIX был не ниже 30, сегодня VIX снизился. Исходное значение VIX сохраняется отдельно.",
-    "Z01": "Доля режимов Zweig Working, Strong и Classic, давших новый сигнал сегодня.",
-    "Z02": "Плотность Zweig Working делится на 30. Дополнительно сохраняются плотность Strong и возраст обоих сигналов.",
-    "Z03": "Плотности обоих режимов Zweig Working и Strong положительны одновременно.",
-    "Z04": "Плотность Zweig Working положительна, минимум два ряда широты падают, есть пробой EMA на закрытии и нарушен бычий порядок средних.",
-    "I01": "Сегодня Titanic активен, вчера был неактивен: первый день сигнала.",
-    "I02": "Наблюдаемая непрерывная серия Titanic достигла семи торговых дней или больше.",
-    "I03": "Сегодня Titanic неактивен; последняя активная серия закончилась не более 20 баров назад.",
-    "C01": "Хотя бы один MyRSI в верхнем насыщении либо выходит из него; бычий порядок EMA, все четыре EMA растут за день, закрытие не ниже EMA20.",
-    "C02": "Просадка не меньше 5%, зелёная свеча, растут минимум два ряда широты, обе серии MyRSI в нижнем насыщении.",
-    "C03": "Сегодня или вчера хотя бы одна серия MyRSI вышла из нижнего насыщения; сегодня зелёная свеча и растут минимум два ряда широты.",
-    "C04": "Недавно пробиты EMA20/50; в пределах пяти баров закрытия удерживают EMA100, цена подходила к ней на расстояние до 1%, цена и медленный MyRSI растут, нижнего насыщения нет.",
-    "C05": "Первая зелёная свеча после 1–3 баров снижения EMA20; прошлое закрытие ниже EMA20, EMA50 удержана весь эпизод, перед эпизодом был бычий порядок EMA.",
-    "C06": "Зелёная свеча пересекла EMA20 вверх; за последние 10 баров было закрытие ниже EMA50, все закрытия не ниже EMA100, минимум подходил к EMA100 на расстояние до 1%.",
-    "C07": "Сегодня возник C05 или C06, предыдущий такой подхват был 8–10 баров назад.",
-    "C08": "Вчера бычий порядок EMA, цена выше EMA20, обе серии MyRSI в верхнем насыщении. Сегодня обе вышли вниз из насыщения, закрытие пересекло EMA20 вниз, красное тело больше двух медианных тел предыдущих 20 баров.",
-    "C09": "Закрытие ниже EMA20, ближайший спред VIX положителен, VIX растёт.",
-    "C10": "За предыдущие 10 баров был C02 или C03; цена растёт, VIX падает, ближайший спред ещё отрицателен, но улучшается. Смена контракта исключена.",
-    "C11": "Полный разрыв цены вверх, возврат минимум над одну EMA, рост минимум трёх рядов широты и возврат контанго.",
-    "C12": "B08 положителен, просадка не меньше 5%, обе серии MyRSI в нижнем насыщении, ближайший спред VIX отрицателен. Зелёная свеча учитывается отдельно.",
-    "U01": "Сегодня медленный MyRSI_rep(14,8) с AGC(77) повторно вышел вверх из нижнего насыщения. Предыдущий выход был 5–15 торговых баров назад; между выходами был новый заход в насыщение. Сегодня зелёное тело не меньше медианного за предыдущие 20 баров. Разность широты SMA200 на двух выходах сохраняется отдельно.",
-    "U02": "Вчера бычий порядок, цена выше всех EMA, ближайший спред VIX положителен, плотность Zweig Working равна 30. Сегодня цена пробила обе EMA20/50 вниз и началась бэквордация.",
-    "U03": "Стандартная месячная экспирация SPX в третью пятницу с переносом на предыдущий торговый день, если пятница нерабочая. Календарный исследовательский признак с нулевым весом модели.",
-    "T01B": "EMA20 < EMA50 < EMA100 < EMA200. Только порядок уровней, ежедневно, без цены, наклонов и расстояний.",
-    "T02B": "Каждая EMA20/50/100/200 ниже своего значения предыдущего торгового дня; порядок уровней не используется.",
-    "T03B": "Медвежий порядок, все четыре EMA падают, Close ниже EMA20, четыре широты не выше зеркальных порогов, ATRP не выше границы. Сила min(целый возраст/k,1).",
-    "T03_1": "Бычий порядок, все четыре EMA растут, Close выше EMA20, четыре широты не ниже порогов, ATRP не выше границы. Значение 1 при возрасте не меньше k, иначе 0.",
-    "T03_1B": "Медвежий порядок, все четыре EMA падают, Close ниже EMA20, четыре широты не выше зеркальных порогов, ATRP не выше границы. Значение 1 при возрасте не меньше k, иначе 0.",
-    "T04_1": "EMA20 падает; EMA50 растёт; EMA100 растёт; EMA200 растёт. Сравнение со своим предыдущим торговым днём; порядок уровней не используется.",
-    "T04_2": "EMA20 растёт; EMA50 падает; EMA100 растёт; EMA200 растёт. Сравнение со своим предыдущим торговым днём; порядок уровней не используется.",
-    "T04_3": "EMA20 падает; EMA50 падает; EMA100 растёт; EMA200 растёт. Сравнение со своим предыдущим торговым днём; порядок уровней не используется.",
-    "T04_4": "EMA20 растёт; EMA50 падает; EMA100 падает; EMA200 падает. Сравнение со своим предыдущим торговым днём; порядок уровней не используется.",
-    "T04_5": "EMA20 падает; EMA50 растёт; EMA100 падает; EMA200 падает. Сравнение со своим предыдущим торговым днём; порядок уровней не используется.",
-    "T04_6": "EMA20 растёт; EMA50 растёт; EMA100 падает; EMA200 падает. Сравнение со своим предыдущим торговым днём; порядок уровней не используется."
+    "T01": "BreezeEventCatalog.json",
+    "T02": "BreezeEventCatalog.json",
+    "T03": "BreezeEventCatalog.json",
+    "T04": "BreezeEventCatalog.json",
+    "T05": "BreezeEventCatalog.json",
+    "T06": "BreezeEventCatalog.json",
+    "T07": "BreezeEventCatalog.json",
+    "T08": "BreezeEventCatalog.json",
+    "T09": "BreezeEventCatalog.json",
+    "T10": "BreezeEventCatalog.json",
+    "E01": "BreezeEventCatalog.json",
+    "E02": "BreezeEventCatalog.json",
+    "E03": "BreezeEventCatalog.json",
+    "E04": "BreezeEventCatalog.json",
+    "E05": "BreezeEventCatalog.json",
+    "E06": "BreezeEventCatalog.json",
+    "E07": "BreezeEventCatalog.json",
+    "R01": "BreezeEventCatalog.json",
+    "R02": "BreezeEventCatalog.json",
+    "R03": "BreezeEventCatalog.json",
+    "R04": "BreezeEventCatalog.json",
+    "R05": "BreezeEventCatalog.json",
+    "R06": "BreezeEventCatalog.json",
+    "R07": "BreezeEventCatalog.json",
+    "R08": "BreezeEventCatalog.json",
+    "B01": "BreezeEventCatalog.json",
+    "B02": "BreezeEventCatalog.json",
+    "B03": "BreezeEventCatalog.json",
+    "B04": "BreezeEventCatalog.json",
+    "B05": "BreezeEventCatalog.json",
+    "B06": "BreezeEventCatalog.json",
+    "B07": "BreezeEventCatalog.json",
+    "B08": "BreezeEventCatalog.json",
+    "B09": "BreezeEventCatalog.json",
+    "B10": "BreezeEventCatalog.json",
+    "B11": "BreezeEventCatalog.json",
+    "B12": "BreezeEventCatalog.json",
+    "B13": "BreezeEventCatalog.json",
+    "B14": "BreezeEventCatalog.json",
+    "P01": "BreezeEventCatalog.json",
+    "P02": "BreezeEventCatalog.json",
+    "P03": "BreezeEventCatalog.json",
+    "P04": "BreezeEventCatalog.json",
+    "P05": "BreezeEventCatalog.json",
+    "P06": "BreezeEventCatalog.json",
+    "V01": "BreezeEventCatalog.json",
+    "V02": "BreezeEventCatalog.json",
+    "V03": "BreezeEventCatalog.json",
+    "V04": "BreezeEventCatalog.json",
+    "V05": "BreezeEventCatalog.json",
+    "V06": "BreezeEventCatalog.json",
+    "V07": "BreezeEventCatalog.json",
+    "V08": "BreezeEventCatalog.json",
+    "Z01": "BreezeEventCatalog.json",
+    "Z02": "BreezeEventCatalog.json",
+    "Z03": "BreezeEventCatalog.json",
+    "Z04": "BreezeEventCatalog.json",
+    "I01": "BreezeEventCatalog.json",
+    "I02": "BreezeEventCatalog.json",
+    "I03": "BreezeEventCatalog.json",
+    "C01": "BreezeEventCatalog.json",
+    "C02": "BreezeEventCatalog.json",
+    "C03": "BreezeEventCatalog.json",
+    "C04": "BreezeEventCatalog.json",
+    "C05": "BreezeEventCatalog.json",
+    "C06": "BreezeEventCatalog.json",
+    "C07": "BreezeEventCatalog.json",
+    "C08": "BreezeEventCatalog.json",
+    "C09": "BreezeEventCatalog.json",
+    "C10": "BreezeEventCatalog.json",
+    "C11": "BreezeEventCatalog.json",
+    "C12": "BreezeEventCatalog.json",
+    "U01": "BreezeEventCatalog.json",
+    "U02": "BreezeEventCatalog.json",
+    "U03": "BreezeEventCatalog.json",
+    "B15": "BreezeEventCatalog.json",
+    "B16": "BreezeEventCatalog.json",
+    "T01B": "BreezeEventCatalog.json",
+    "T02B": "BreezeEventCatalog.json",
+    "T03B": "BreezeEventCatalog.json",
+    "T03_1": "BreezeEventCatalog.json",
+    "T03_1B": "BreezeEventCatalog.json",
+    "T04_1": "BreezeEventCatalog.json",
+    "T04_2": "BreezeEventCatalog.json",
+    "T04_3": "BreezeEventCatalog.json",
+    "T04_4": "BreezeEventCatalog.json",
+    "T04_5": "BreezeEventCatalog.json",
+    "T04_6": "BreezeEventCatalog.json"
   },
   "status": "runtime_connected",
   "purpose": "Single human-readable catalogue of Breeze market rules and their independent use in Breeze scoring and TorchSharp threshold correction.",
   "invariants": [
+    "Permanent rule numbers are stable catalogue identities, not a contiguous runtime count: the score vector has 77 entries, 11 additional runtime states use numbers 131..141, B15 uses number 150, and B16 uses number 151.",
     "number is permanent and never reused",
     "id is the stable code key",
     "detector is shared; Breeze and TorchSharp applications are independent",
@@ -167,6 +170,27 @@
     "activation": "How an observed event remains active for TorchSharp.",
     "calibration_by_context": "Sparse per-rule results for ZZ1/ZZ2/ZZ3 and trading modes 0/1; Boss is derived and is never stored here.",
     "documentation": "Human explanation and research provenance."
+  },
+  "scoring": {
+    "formula": "bias 50 + sum(rule value * selected profile weight)",
+    "normalization": "clamp_to_0_100",
+    "weights_source": "rules[].breeze.weights",
+    "profiles": {
+      "soft": {
+        "entry": 50.0,
+        "exit": 50.0
+      },
+      "standard": {
+        "entry": 50.0,
+        "exit": 50.0
+      },
+      "hard": {
+        "entry": 50.0,
+        "exit": 50.0
+      }
+    },
+    "bias": 50.0,
+    "contracts": 10
   },
   "rules": [
     {
@@ -4407,6 +4431,126 @@
         "lifecycle": "Календарное событие текущего дня; праздничный перенос определяется только по уже известному торговому календарю.",
         "unresolved": "Исследовательский признак с весом 0 во всех профилях. Ненулевой вес допустим только после независимого walk-forward подтверждения; не смешивать с VIX DTE и календарём расчёта VX."
       }
+    },
+    {
+      "number": 150,
+      "id": "B15",
+      "names": {
+        "ru": "Отсроченное окно Nasdaq Repair",
+        "code": "Nasdaq Repair delayed window"
+      },
+      "classification": {
+        "family": "B",
+        "kind": "lifecycle"
+      },
+      "detector": {
+        "implemented_formula": "First70 or Confirmed75 starts/restarts a 96-session lifecycle; value 0 on days 1..48, 1 on days 49..64, 2/3 on days 65..96",
+        "output": "normalized delayed state, 0..1",
+        "calculation_status": "implemented",
+        "display_direction": 1
+      },
+      "breeze": {
+        "enabled": true,
+        "frozen": true,
+        "weight_unit": "score_points",
+        "weights": {
+          "soft": 7.5,
+          "standard": 7.5,
+          "hard": 7.5
+        },
+        "lifecycle": "First70 or Confirmed75 begins or restarts the age counter; no score on D01-48; +7.5 on D49-64; +5.0 on D65-96; zero after D96"
+      },
+      "torchsharp": {
+        "enabled": false,
+        "weight_threshold_pp": 0,
+        "weight_status": "not_calibrated",
+        "value_source": "B15",
+        "application": "dynamic_ensemble_threshold",
+        "activation": {
+          "mode": "delayed_lifecycle",
+          "duration_bars": 96,
+          "duration_candidates": [
+            49,
+            64,
+            96
+          ],
+          "retrigger": "restart_on_First70_or_Confirmed75",
+          "cancellation": "end_after_day_96",
+          "status": "Rules1_only"
+        },
+        "note": "The optimized delayed contribution is enabled only in Rules1; no separate Confirmed75 boost is used."
+      },
+      "documentation": {
+        "source": "Nasdaq Repair Rules1 RPA optimization, 27.11.2026",
+        "source_time": {
+          "start": "",
+          "end": ""
+        },
+        "meaning": "Nasdaq breadth can repair rapidly after a washout, but the useful Rules1 contribution is delayed rather than immediate.",
+        "proposed_definition": "After Up Issues recovers from below 25% and Up Volume from below 30% to First70/Confirmed75 within three sessions, keep a 96-session age. Score 0 through D48, +7.5 on D49-64 and +5.0 on D65-96.",
+        "lifecycle": "A new First70 or Confirmed75 restarts day 1. The Rules1 contribution is deliberately zero during D01-48 and ends after D96.",
+        "unresolved": "Optimization used the available SPY history and is not an independent out-of-sample confirmation. The signal is not a standalone buy order; Confirmed75 receives no extra boost."
+      }
+    },
+    {
+      "number": 151,
+      "id": "B16",
+      "names": {
+        "ru": "Ступенчатое окно разворота VXN",
+        "code": "VXN volatility reversal window"
+      },
+      "classification": {
+        "family": "B",
+        "kind": "lifecycle"
+      },
+      "detector": {
+        "implemented_formula": "^VXN 8-session close range rank crosses 98% downward, then 25% downward within 1..3 sessions; QQQ drawdown from its 100-session closing high sets multiplier 1 below 1% or from 5%, otherwise 0.5; lifecycle value is multiplier on D01-09, 0.8 times multiplier on D10-11, then 0; a confirmed lifecycle survives later missing VXN",
+        "output": "V-shaped stepped lifecycle value: 0, 0.4, 0.5, 0.8 or 1",
+        "calculation_status": "implemented",
+        "display_direction": 1
+      },
+      "breeze": {
+        "enabled": true,
+        "frozen": true,
+        "weight_unit": "score_points",
+        "weights": {
+          "soft": 10.0,
+          "standard": 10.0,
+          "hard": 10.0
+        },
+        "lifecycle": "The signal date is day 1. QQQ drawdown below 1% or from 5% gives +10 Rules1 points on D01-09 and +8 on D10-11; drawdown from 1% to below 5% gives +5 and +4. Missing VXN before confirmation means no new signal; after confirmation it does not cancel or pause the lifecycle."
+      },
+      "torchsharp": {
+        "enabled": false,
+        "weight_threshold_pp": 0,
+        "weight_status": "not_calibrated",
+        "value_source": "B16",
+        "application": "dynamic_ensemble_threshold",
+        "activation": {
+          "mode": "fixed_bars_to_calibrate",
+          "duration_bars": 11,
+          "duration_candidates": [
+            9,
+            10,
+            11
+          ],
+          "retrigger": "ignore_while_active",
+          "cancellation": "end_after_day_11_only; later missing VXN does not cancel a confirmed event",
+          "status": "Rules1_only"
+        },
+        "note": "Enabled only in Rules1 after the VXN factor-weight optimization; it does not change TorchSharp thresholds."
+      },
+      "documentation": {
+        "source": "SentimenTrader VXN reversal study and Rules1 drawdown-regime research, 05.12.2026",
+        "source_time": {
+          "start": "",
+          "end": ""
+        },
+        "meaning": "A rapid reversal of expected Nasdaq-100 volatility from an elevated range rank is a short-lived bullish input for Rules1.",
+        "proposed_definition": "Arm after the 8-session ^VXN close range rank crosses 98% downward. Activate when it crosses 25% downward 1–3 sessions later. Freeze the QQQ drawdown from its 100-session closing high: use +10/+8 on D01-09/D10-11 below 1% or from 5%, and +5/+4 in the 1% to below 5% weak zone.",
+        "lifecycle": "New signals are ignored while the 11-session window is active. The QQQ drawdown regime is frozen on confirmation. Missing VXN or QQQ after confirmation does not change the regime or pause the event; it continues on the SPY calendar through D11.",
+        "unresolved": "The V-shaped zones were selected from 77 historical signals and are not an independent out-of-sample confirmation. Runtime classification uses the QQQ close known on the signal date, avoiding next-open look-ahead."
+      }
     }
   ],
   "additional_states": [
@@ -4538,16 +4682,7 @@
         "output": "daily state, 0..1",
         "calculation_status": "implemented",
         "display_direction": -1,
-        "parameters": {
-          "atrp_max_percent": 2,
-          "breadth_thresholds": [
-            50,
-            50,
-            50,
-            50
-          ],
-          "confirmation_bars": 5
-        }
+        "parameter_ref": "T03B"
       },
       "breeze": {
         "enabled": true,
@@ -4604,16 +4739,7 @@
         "output": "daily state, 0..1",
         "calculation_status": "implemented",
         "display_direction": 1,
-        "parameters": {
-          "atrp_max_percent": 2,
-          "breadth_thresholds": [
-            50,
-            50,
-            50,
-            50
-          ],
-          "confirmation_bars": 5
-        }
+        "parameter_ref": "T03_1"
       },
       "breeze": {
         "enabled": true,
@@ -4670,16 +4796,7 @@
         "output": "daily state, 0..1",
         "calculation_status": "implemented",
         "display_direction": -1,
-        "parameters": {
-          "atrp_max_percent": 2,
-          "breadth_thresholds": [
-            50,
-            50,
-            50,
-            50
-          ],
-          "confirmation_bars": 5
-        }
+        "parameter_ref": "T03_1B"
       },
       "breeze": {
         "enabled": true,
@@ -5056,5 +5173,28 @@
         "unresolved": "HLC3 используется только для результатов на 3/5/10 баров. Веса не назначаются по малым или неустойчивым выборкам."
       }
     }
-  ]
+  ],
+  "operational_events": {
+    "B17": {
+      "weights": {
+        "soft": 0,
+        "standard": 0,
+        "hard": 0
+      }
+    },
+    "B18": {
+      "weights": {
+        "soft": 0,
+        "standard": 0,
+        "hard": 0
+      }
+    },
+    "U04": {
+      "weights": {
+        "soft": 0,
+        "standard": 0,
+        "hard": 0
+      }
+    }
+  }
 }

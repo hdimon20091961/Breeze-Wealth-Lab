@@ -1,3 +1,4 @@
+using Catalog = BreezeHoldPosition.Strategies.EventCatalogParameters;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -56,6 +57,8 @@ internal sealed record VixCurveStatePoint(
     public bool PriceStress { get; init; }
     public double? VixHighRisePct { get; init; }
     public bool VixShockFrontInversion { get; init; }
+    public bool ExpiringM1PriceSubstituted { get; init; }
+    public double? OriginalM1Price { get; init; }
     public bool TransitionConfirmationApplied { get; init; }
     public string AdjustmentExplanation { get; init; } = string.Empty;
 }
@@ -69,11 +72,11 @@ internal sealed record VixMarketStressContext(
 
 internal static class VixCurveStateClassifier
 {
-    public const int MaximumDays = 180;
-    public const double FrontTolerancePct = 0.50;
-    public const double TailTolerancePct = 1.00;
-    public const double TailCumulativeLimitPct = 1.50;
-    public const double SpotStressTolerancePct = 0.50;
+    public static readonly int MaximumDays = Catalog.Int("Contango", "MaximumDays");
+    public static readonly double FrontTolerancePct = Catalog.Number("Contango", "FrontTolerancePct");
+    public static readonly double TailTolerancePct = Catalog.Number("Contango", "TailTolerancePct");
+    public static readonly double TailCumulativeLimitPct = Catalog.Number("Contango", "TailCumulativeLimitPct");
+    public static readonly double SpotStressTolerancePct = Catalog.Number("Contango", "SpotStressTolerancePct");
 
     public static VixCurveStatePoint Classify(
         DateTime date,
@@ -81,10 +84,44 @@ internal static class VixCurveStateClassifier
         double? spotVix,
         VixMarketStressContext? marketStress = null)
     {
-        IReadOnlyList<VixTermPoint> points = sourcePoints
+        IReadOnlyList<VixTermPoint> originalPoints = sourcePoints
             .Where(point => point.DaysToExpiration <= MaximumDays)
             .OrderBy(point => point.DaysToExpiration)
             .ToList();
+        var originalSnapshot = new VixTermSnapshot(date, date, originalPoints, spotVix);
+        int originalRising = 0;
+        int originalFalling = 0;
+        for (int index = 1; index < originalPoints.Count; index++)
+        {
+            double delta = originalPoints[index].Price - originalPoints[index - 1].Price;
+            if (delta > 0.000001)
+                originalRising++;
+            else if (delta < -0.000001)
+                originalFalling++;
+        }
+        int originalPairs = Math.Max(0, originalPoints.Count - 1);
+        double originalContangoPct = originalPoints.Count == 0
+            ? 0.0
+            : originalSnapshot.Contango30To60 * 100.0;
+        double legacyAdjacentBalance = originalPairs == 0
+            ? 0.0
+            : (originalRising - originalFalling) / (double)originalPairs;
+        double legacySlopeStrength = Math.Tanh(originalContangoPct / Catalog.Number("Contango", "SlopeScale"));
+        double legacyScore = Catalog.Number("Contango", "PairBalanceWeight") * legacyAdjacentBalance + Catalog.Number("Contango", "SlopeWeight") * legacySlopeStrength;
+        VixCurveState legacyState = StateForScore(legacyScore, originalPairs);
+
+        bool substituteExpiringM1 = originalPoints.Count >= 2 && spotVix.HasValue &&
+            originalPoints[0].DaysToExpiration <= Catalog.Int("Contango", "ExpirySubstitutionDays") && spotVix.Value > originalPoints[0].Price;
+        IReadOnlyList<VixTermPoint> points;
+        if (substituteExpiringM1)
+        {
+            var adjustedPoints = originalPoints.ToArray();
+            adjustedPoints[0] = adjustedPoints[0] with { Price = adjustedPoints[1].Price };
+            points = adjustedPoints;
+        }
+        else
+            points = originalPoints;
+
         var snapshot = new VixTermSnapshot(date, date, points, spotVix);
         int rising = 0;
         int falling = 0;
@@ -92,7 +129,7 @@ internal static class VixCurveStateClassifier
         int adjustedFalling = 0;
         int ignoredMinorInversions = 0;
         double largestIgnoredInversion = 0.0;
-        bool vixHighShock = marketStress?.VixHighRisePct is >= 10.0;
+        bool vixHighShock = marketStress?.VixHighRisePct >= Catalog.Number("Contango", "VixHighShockPct");
         var pairChanges = new List<double>();
         for (int index = 1; index < points.Count; index++)
         {
@@ -106,7 +143,7 @@ internal static class VixCurveStateClassifier
                 ? 100.0 * (points[index].Price / points[index - 1].Price - 1.0)
                 : 0.0;
             pairChanges.Add(changePct);
-            double tolerance = index <= 2 ? FrontTolerancePct : TailTolerancePct;
+            double tolerance = index <= Catalog.Int("Contango", "FrontPairs") ? FrontTolerancePct : TailTolerancePct;
             if (changePct > 0.000001)
                 adjustedRising++;
             else if (index == 1 && vixHighShock && changePct < -0.000001)
@@ -123,12 +160,9 @@ internal static class VixCurveStateClassifier
         int pairs = Math.Max(0, points.Count - 1);
         double risingShare = pairs == 0 ? 0.0 : rising / (double)pairs;
         double contangoPct = points.Count == 0 ? 0.0 : snapshot.Contango30To60 * 100.0;
-        double legacyAdjacentBalance = pairs == 0 ? 0.0 : (rising - falling) / (double)pairs;
-        double slopeStrength = Math.Tanh(contangoPct / 5.0);
-        double legacyScore = 0.65 * legacyAdjacentBalance + 0.35 * slopeStrength;
-        VixCurveState legacyState = StateForScore(legacyScore, pairs);
+        double slopeStrength = Math.Tanh(contangoPct / Catalog.Number("Contango", "SlopeScale"));
 
-        IReadOnlyList<VixTermPoint> tail = points.Where(point => point.DaysToExpiration >= 90).ToList();
+        IReadOnlyList<VixTermPoint> tail = points.Where(point => point.DaysToExpiration >= Catalog.Int("Contango", "TailStartDays")).ToList();
         double maximumTailDrawdown = MaximumDrawdownPct(tail);
         bool hasSignificantTailPair = pairChanges.Skip(2).Any(change => change < -TailTolerancePct);
         if (!hasSignificantTailPair && maximumTailDrawdown > TailCumulativeLimitPct)
@@ -138,7 +172,7 @@ internal static class VixCurveStateClassifier
         double adjustedBalance = meaningfulPairs == 0
             ? 0.0
             : (adjustedRising - adjustedFalling) / (double)meaningfulPairs;
-        double regimeScore = 0.65 * adjustedBalance + 0.35 * slopeStrength;
+        double regimeScore = Catalog.Number("Contango", "PairBalanceWeight") * adjustedBalance + Catalog.Number("Contango", "SlopeWeight") * slopeStrength;
         VixCurveState state = pairs == 0
             ? VixCurveState.Unknown
             : StateForScore(regimeScore, pairs);
@@ -169,8 +203,13 @@ internal static class VixCurveStateClassifier
         bool frontInversion = pairChanges.Take(2).Any(change => change < -FrontTolerancePct);
         bool vixShockFrontInversion = vixHighShock && pairChanges.FirstOrDefault() < -0.000001;
         bool priceStress = marketStress is not null && marketStress.SpyReturnPct < 0.0 &&
-            marketStress.Atrp1 >= 2.0 && spotAboveFront >= 3 && frontInversion;
+            marketStress.Atrp1 >= Catalog.Number("Contango", "StressAtrp") && spotAboveFront >= 3 && frontInversion;
         var explanations = new List<string>();
+        if (substituteExpiringM1)
+            explanations.Add($"для New цена истекающего M1 с DTE {originalPoints[0].DaysToExpiration} " +
+                $"заменена ценой M2 {originalPoints[1].Price:0.####}, поскольку spot VIX " +
+                $"{spotVix!.Value:0.####} выше M1 {originalPoints[0].Price:0.####}; " +
+                "контракты и сроки не сдвигались");
         if (ignoredMinorInversions > 0)
             explanations.Add($"{ignoredMinorInversions} локальных снижений до {largestIgnoredInversion:0.00}% " +
                 $"признаны незначительными (допуск {FrontTolerancePct:0.0}% для front и {TailTolerancePct:0.0}% для хвоста)");
@@ -182,7 +221,7 @@ internal static class VixCurveStateClassifier
         if (broadFrontInversion && state == VixCurveState.StrongContango)
         {
             state = VixCurveState.Contango;
-            regimeScore = Math.Min(regimeScore, 0.599999);
+            regimeScore = Math.Min(regimeScore, Catalog.Number("Contango", "StrongCap"));
         }
         if (spotStress && state is VixCurveState.StrongContango or VixCurveState.Contango)
         {
@@ -191,7 +230,7 @@ internal static class VixCurveStateClassifier
             if (state == VixCurveState.StrongContango)
             {
                 state = VixCurveState.Contango;
-                regimeScore = Math.Min(regimeScore, 0.599999);
+                regimeScore = Math.Min(regimeScore, Catalog.Number("Contango", "StrongCap"));
             }
         }
         if (vixShockFrontInversion)
@@ -201,7 +240,7 @@ internal static class VixCurveStateClassifier
             if (state == VixCurveState.StrongContango)
             {
                 state = VixCurveState.Contango;
-                regimeScore = Math.Min(regimeScore, 0.599999);
+                regimeScore = Math.Min(regimeScore, Catalog.Number("Contango", "StrongCap"));
             }
         }
         if (priceStress)
@@ -211,7 +250,7 @@ internal static class VixCurveStateClassifier
             if (state is VixCurveState.StrongContango or VixCurveState.Contango)
             {
                 state = VixCurveState.Mixed;
-                regimeScore = Math.Min(regimeScore, 0.179999);
+                regimeScore = Math.Min(regimeScore, Catalog.Number("Contango", "MixedCap"));
             }
         }
 
@@ -251,16 +290,18 @@ internal static class VixCurveStateClassifier
             PriceStress = priceStress,
             VixHighRisePct = marketStress?.VixHighRisePct,
             VixShockFrontInversion = vixShockFrontInversion,
+            ExpiringM1PriceSubstituted = substituteExpiringM1,
+            OriginalM1Price = substituteExpiringM1 ? originalPoints[0].Price : null,
             AdjustmentExplanation = string.Join("; ", explanations)
         };
     }
 
     private static VixCurveState StateForScore(double score, int pairCount) => pairCount == 0
         ? VixCurveState.Unknown
-        : score >= 0.60 ? VixCurveState.StrongContango
-        : score >= 0.18 ? VixCurveState.Contango
-        : score <= -0.60 ? VixCurveState.StrongBackwardation
-        : score <= -0.18 ? VixCurveState.Backwardation
+        : score >= Catalog.Number("Contango", "StrongScore") ? VixCurveState.StrongContango
+        : score >= Catalog.Number("Contango", "DirectionalScore") ? VixCurveState.Contango
+        : score <= -Catalog.Number("Contango", "StrongScore") ? VixCurveState.StrongBackwardation
+        : score <= -Catalog.Number("Contango", "DirectionalScore") ? VixCurveState.Backwardation
         : VixCurveState.Mixed;
 
     private static double MaximumDrawdownPct(IReadOnlyList<VixTermPoint> points)
@@ -475,12 +516,12 @@ internal sealed class VixTermStructureStore
             {
                 strongCandidateRun++;
                 weakGreenCandidateRun = 0;
-                if (previousState != VixCurveState.StrongContango && strongCandidateRun < 2)
+                if (previousState != VixCurveState.StrongContango && strongCandidateRun < Catalog.Int("Contango", "ConfirmationSessions"))
                 {
                     point = point with
                     {
                         State = VixCurveState.Contango,
-                        CurveRegimeScore = Math.Min(point.CurveRegimeScore, 0.599999)
+                        CurveRegimeScore = Math.Min(point.CurveRegimeScore, Catalog.Number("Contango", "StrongCap"))
                     };
                     confirmationApplied = true;
                     confirmationText = "первый благоприятный снимок сохранён светло-зелёным; для New требуется второе подтверждение";
@@ -493,12 +534,12 @@ internal sealed class VixTermStructureStore
                     !point.PriceStress && !point.VixShockFrontInversion)
                 {
                     weakGreenCandidateRun++;
-                    if (weakGreenCandidateRun < 2)
+                    if (weakGreenCandidateRun < Catalog.Int("Contango", "ConfirmationSessions"))
                     {
                         point = point with
                         {
                             State = VixCurveState.StrongContango,
-                            CurveRegimeScore = Math.Max(point.CurveRegimeScore, 0.60)
+                            CurveRegimeScore = Math.Max(point.CurveRegimeScore, Catalog.Number("Contango", "StrongScore"))
                         };
                         confirmationApplied = true;
                         confirmationText = "первое слабое геометрическое отклонение не меняет New; понижение требует второго подтверждения";
@@ -526,8 +567,8 @@ internal sealed class VixTermStructureStore
                 };
             }
             bool priorWasRed = followsPreviousTradingSession && points.Count > 0 &&
-                               points[^1].CurveRegimeScore <= -0.18;
-            bool exitsRed = priorWasRed && point.CurveRegimeScore > -0.18;
+                               points[^1].CurveRegimeScore <= -Catalog.Number("Contango", "DirectionalScore");
+            bool exitsRed = priorWasRed && point.CurveRegimeScore > -Catalog.Number("Contango", "DirectionalScore");
             SvxyRecommendation recommendation;
             int? barsSinceCandidate;
             if (exitsRed)
@@ -536,7 +577,7 @@ internal sealed class VixTermStructureStore
                 recommendation = SvxyRecommendation.StrongBuy;
                 barsSinceCandidate = 0;
             }
-            else if (point.CurveRegimeScore <= -0.18)
+            else if (point.CurveRegimeScore <= -Catalog.Number("Contango", "DirectionalScore"))
             {
                 activeSvxyBars = -1;
                 recommendation = SvxyRecommendation.Neutral;
@@ -545,7 +586,7 @@ internal sealed class VixTermStructureStore
             else if (activeSvxyBars >= 0)
             {
                 activeSvxyBars++;
-                recommendation = activeSvxyBars <= 60
+                recommendation = activeSvxyBars <= Catalog.Int("Contango", "SvxyBuySessions")
                     ? SvxyRecommendation.Buy
                     : SvxyRecommendation.ExtendedHold;
                 barsSinceCandidate = activeSvxyBars;

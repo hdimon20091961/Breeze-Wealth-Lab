@@ -17,10 +17,18 @@ internal sealed class FuzzyStateChart : Border
     private IReadOnlyDictionary<DateTime, HoldConfidencePoint> _rules1ByDate = new Dictionary<DateTime, HoldConfidencePoint>();
     private IReadOnlyDictionary<DateTime, HoldConfidencePoint> _rules2ByDate = new Dictionary<DateTime, HoldConfidencePoint>();
     private static readonly Color[] ScoreColors = ScorePalette.Colors.Select(hex => (Color)ColorConverter.ConvertFromString(hex)).ToArray();
+    private static readonly (string Name, Func<TechnicalIndicatorPoint, double> Value, Color Color, double Width)[] EmaLayers =
+    [
+        ("EMA20", point => point.Ema20, Color.FromRgb(30, 112, 191), 1.35),
+        ("EMA50", point => point.Ema50, Color.FromRgb(221, 126, 28), 1.35),
+        ("EMA100", point => point.Ema100, Color.FromRgb(130, 76, 170), 1.45),
+        ("EMA200", point => point.Ema200, Color.FromRgb(31, 128, 81), 1.7)
+    ];
     private VixCurveStateSeries? _contangoStates;
     private TechnicalIndicatorSeries? _technicalIndicators;
     private bool _showCandles;
     private bool _showHoldConfidence = true;
+    private bool _showEma = true;
     private DateTime? _viewportStart;
     private DateTime? _viewportEnd;
     private IReadOnlyList<FuzzyMarketStatePoint> _renderedStates = [];
@@ -69,6 +77,8 @@ internal sealed class FuzzyStateChart : Border
 
     public void SetViewport(DateTime start, DateTime end)
     {
+        if (_viewportStart == start && _viewportEnd == end)
+            return;
         _viewportStart = start;
         _viewportEnd = end;
         if (IsVisible)
@@ -92,6 +102,15 @@ internal sealed class FuzzyStateChart : Border
     public void SetShowHoldConfidence(bool show)
     {
         _showHoldConfidence = show;
+        if (IsVisible)
+            RenderSeries();
+    }
+
+    public void SetShowEma(bool show)
+    {
+        if (_showEma == show)
+            return;
+        _showEma = show;
         if (IsVisible)
             RenderSeries();
     }
@@ -193,6 +212,18 @@ internal sealed class FuzzyStateChart : Border
 
         double priceMin = prices.Min(point => point.Low);
         double priceMax = prices.Max(point => point.High);
+        if (_showEma)
+        {
+            foreach (var layer in EmaLayers)
+            foreach (TechnicalIndicatorPoint point in _renderedIndicators)
+            {
+                double value = layer.Value(point);
+                if (!double.IsFinite(value) || value <= 0)
+                    continue;
+                priceMin = Math.Min(priceMin, value);
+                priceMax = Math.Max(priceMax, value);
+            }
+        }
         double priceRange = Math.Max(0.01, priceMax - priceMin);
         priceMin -= priceRange * 0.04;
         priceMax += priceRange * 0.04;
@@ -397,6 +428,9 @@ internal sealed class FuzzyStateChart : Border
             _canvas.Children.Add(line);
         }
 
+        if (_showEma)
+            DrawEmaLayers(X, Y);
+
         var rsiBackground = new Rectangle
         {
             Width = width,
@@ -465,6 +499,43 @@ internal sealed class FuzzyStateChart : Border
         _plotHeight = rsiTop + rsiHeight - top;
         _horizontalSlots = horizontalSlots;
         DrawCursorLine();
+    }
+
+    private void DrawEmaLayers(Func<int, double> x, Func<double, double> y)
+    {
+        foreach (var layer in EmaLayers)
+        {
+            var geometry = new StreamGeometry();
+            using (StreamGeometryContext context = geometry.Open())
+            {
+                bool segmentStarted = false;
+                for (int index = 0; index < _renderedIndicators.Count; index++)
+                {
+                    double value = layer.Value(_renderedIndicators[index]);
+                    if (!double.IsFinite(value) || value <= 0)
+                    {
+                        segmentStarted = false;
+                        continue;
+                    }
+
+                    var point = new Point(x(index), y(value));
+                    if (segmentStarted)
+                        context.LineTo(point, true, false);
+                    else
+                        context.BeginFigure(point, false, false);
+                    segmentStarted = true;
+                }
+            }
+            geometry.Freeze();
+            _canvas.Children.Add(new System.Windows.Shapes.Path
+            {
+                Data = geometry,
+                Stroke = new SolidColorBrush(layer.Color),
+                StrokeThickness = layer.Width,
+                IsHitTestVisible = false,
+                Tag = layer.Name
+            });
+        }
     }
 
     private void ChartMouseMove(object sender, MouseEventArgs e)

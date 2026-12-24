@@ -10,7 +10,7 @@ string curvePath = Path.GetFullPath(args.ElementAtOrDefault(1)
 string outputPath = Path.GetFullPath(args.ElementAtOrDefault(2)
     ?? Path.Combine(Environment.CurrentDirectory, "rules2_score.corrected.csv"));
 
-var inputs = BreezeRules2.Research.ResearchData.Load(dataDirectory, curvePath).Inputs;
+var inputs = BreezeRules2.Rules2InputData.Load(dataDirectory, curvePath).Inputs;
 var features = Rules2HoldConfidenceCalculator.CalculateFeatures(inputs);
 HoldConfidenceSeries series = Rules2HoldConfidenceCalculator.Calculate(features, 1);
 

@@ -1,19 +1,24 @@
 {
   "schema_version": 1,
-  "catalog_version": "event-catalog-v8",
+  "catalog_version": "event-catalog-v9",
   "source_path": "docs/event-catalog-v8/catalog.json",
   "counts": {
-    "catalogue": 149,
-    "runtime": 86,
-    "runtime_active": 32,
+    "catalogue": 165,
+    "runtime": 102,
+    "runtime_active": 34,
     "accepted_selected": 77,
-    "accepted_nonzero": 34
+    "accepted_nonzero": 34,
+    "operational": 3,
+    "rules1_catalogue": 154,
+    "rules2_runtime": 11,
+    "rules1_core_runtime": 88,
+    "rules1_runtime": 91
   },
   "accepted_model": "standard_plus_g01_decibel_ph01_hurst_cmf_v1",
   "sources": [
     {
       "path": "Breeze/BreezeRules.json",
-      "sha256": "7a55f154bd25a86177e252f0ab522613ec2ef1a17aa3c742b8225424caf29d14"
+      "sha256": "6431303d8e2c10f457134d2465bd829e601427645cfb5dd3857dd393783861f5"
     },
     {
       "path": "docs/event-catalog-v8/catalog.json",
@@ -47,7 +52,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "EMA20 > EMA50 > EMA100 > EMA200. Только порядок уровней; цена, наклоны и расстояния не входят в условие.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -133,7 +138,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Для EMA20, EMA50, EMA100 и EMA200 сравнивается сегодняшнее значение со значением предыдущего торгового дня. Результат — число выросших EMA, делённое на 4: 0; 0,25; 0,50; 0,75; 1. Все четыре растут только при значении 1.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -237,7 +242,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Бычий порядок EMA, рост всех четырёх EMA за день, закрытие выше EMA20, все четыре широты не ниже 50%, ATRP(1) не выше 2%. Число подряд выполненных дней делится на 5 и ограничивается единицей.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -326,7 +331,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "T03"
     },
     {
       "number": 4,
@@ -338,7 +344,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "EMA20 падает, а EMA50/100/200 растут; либо EMA20 и EMA50 падают, а EMA100 и EMA200 растут. Сравнение с предыдущим торговым днём.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -434,7 +440,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Сумма положительных расстояний между соседними EMA и положительного расстояния от EMA20 до закрытия делится на цену закрытия и на 10%; результат ограничивается единицей.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -523,7 +529,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "T05"
     },
     {
       "number": 6,
@@ -535,7 +542,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Бычий порядок EMA; расстояние EMA20 − EMA200 составляет не более 2% цены закрытия.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -623,7 +630,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "T06"
     },
     {
       "number": 7,
@@ -635,7 +643,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Цена закрытия ниже каждой из EMA20, EMA50, EMA100 и EMA200.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -744,7 +752,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Падение от максимума закрытий за последние 252 торговых дня делится на 20%; результат ограничивается единицей.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -823,7 +831,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "T08"
     },
     {
       "number": 9,
@@ -835,7 +844,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Число начал нисходящих волн за последние 20 баров делится на 3. Волна начинается при падении не менее 1%; новая волна возможна после отскока не менее 1%.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -1157,7 +1166,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "T09"
     },
     {
       "number": 10,
@@ -1169,7 +1179,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Падение от максимального закрытия в загруженной истории делится на 20%. Это максимум доступной истории, а не гарантированный исторический максимум инструмента.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -1276,7 +1286,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "T10"
     },
     {
       "number": 11,
@@ -1288,7 +1299,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Доля EMA20/50/100/200, которые цена пересекла вниз на закрытии. На каждом из двух дней цена сравнивается с EMA этого же дня.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -1384,7 +1395,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Доля EMA20/50/100/200, ниже которых был минимум дня, но на уровне или выше которых день закрылся.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -1478,7 +1489,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Вчера закрытие было не ниже обеих EMA20 и EMA50, сегодня — ниже обеих.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -1584,7 +1595,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "После пробоя EMA20 прошло не более четырёх баров; закрытие удерживается не ниже EMA50. Возврат закрытия на EMA20 или выше завершает состояние.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -1668,7 +1679,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "E04"
     },
     {
       "number": 15,
@@ -1680,7 +1692,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Доля EMA20/50/100/200, которые цена пересекла вверх на закрытии.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -1776,7 +1788,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Число пересечений EMA вверх минус число пересечений вниз, делённое на 4. Проверяются пары 20/50, 50/100, 100/200 и 50/200.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -1896,7 +1908,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Закрытие пересекло EMA100 вниз после положения между EMA100 и EMA50; в предшествующие 20 баров уже было закрытие ниже EMA100.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -1982,7 +1994,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "E07"
     },
     {
       "number": 18,
@@ -1994,7 +2007,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Проверяются MyRSI_rep(14,8) + AGC(77) и MyRSI_rep(10,8) + AGC(77). Нижнее насыщение: значение ≤ −0,999. Результат 0,5 означает насыщение одной серии, 1 — обеих. Само по себе насыщение не является сигналом покупки.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -2092,7 +2105,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Для MyRSI_rep(14,8) и MyRSI_rep(10,8), обеих с AGC(77), проверяется значение ≥ +0,999. Результат — доля серий в верхнем насыщении. Это не самостоятельный сигнал продажи.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -2195,7 +2208,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Доля двух серий MyRSI_rep с AGC(77), которые вышли вверх из нижнего насыщения: вчера ≤ −0,999, сегодня > −0,999.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -2292,7 +2305,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Доля двух серий MyRSI_rep с AGC(77), которые вышли вниз из верхнего насыщения: вчера ≥ +0,999, сегодня < +0,999.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -2399,7 +2412,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Число пересечений нуля вверх минус число пересечений нуля вниз, делённое на 2; используются обе серии MyRSI_rep с AGC(77).",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -2500,7 +2513,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Быстрый MyRSI_rep(10,8) с AGC(77) выше нуля, медленный MyRSI_rep(14,8) с AGC(77) ещё не выше нуля. Отдельно сохраняется задержка пересечений.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -2595,7 +2608,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "+1, если обе серии MyRSI_rep с AGC(77) в верхнем насыщении; −1, если обе в нижнем; иначе 0.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -2689,7 +2702,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Обе серии MyRSI_rep с AGC(77) вчера были ≥ +0,999, а сегодня обе ниже +0,999.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -2824,7 +2837,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Среднее значение четырёх рядов широты делится на 100. Отдельные значения рядов сохраняются.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -3151,7 +3164,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Средняя степень нижнего насыщения трёх широт: SMA50 — диапазон 3–8%, SMA100 — 7–12%, SMA200 — 10–20%. Каждая степень ограничена диапазоном 0…1.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -3473,7 +3486,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "B02"
     },
     {
       "number": 28,
@@ -3485,7 +3499,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Для широты S&P 500 выше SMA200 рассчитывается (15 − широта) / 10; результат ограничен диапазоном 0…1.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -3590,7 +3604,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "B03"
     },
     {
       "number": 29,
@@ -3602,7 +3617,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Доля четырёх рядов широты, закрытие которых выше закрытия предыдущего торгового дня.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -3692,7 +3707,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Доля четырёх рядов широты с закрытием выше открытия по их собственным дневным свечам.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -3798,7 +3813,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Вчера был выход MyRSI из нижнего насыщения либо зелёное восстановление после падающего бара. Сегодня растут минимум два ряда широты, а цена закрытия не ниже вчерашней.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -3887,7 +3902,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "B06"
     },
     {
       "number": 32,
@@ -3899,7 +3915,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Цена обновила максимум закрытий за 20 баров. Результат — доля рядов широты, уступающих своим значениям на предыдущем 20-барном пике цены.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -4071,7 +4087,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Цена тестирует или пробивает прошлый минимум закрытий с допуском 0,5%. Прошлый минимум был 3–20 баров назад, между минимумами был отскок минимум 1%. Результат — доля улучшившихся рядов широты.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -4168,7 +4184,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "B08"
     },
     {
       "number": 34,
@@ -4180,7 +4197,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Доля рядов широты, которые снижались от дня −10 до дня −5, затем не снижались до текущего дня и не обновляли минимум последние три бара.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -4343,7 +4360,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "B09"
     },
     {
       "number": 35,
@@ -4355,7 +4373,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Широта SMA50 ниже 50%, широта SMA200 не ниже 50% и растёт относительно предыдущего дня.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -4540,7 +4558,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "B10"
     },
     {
       "number": 36,
@@ -4552,7 +4571,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Среднее положительное дневное изменение четырёх рядов широты делится на 10 процентных пунктов; отрицательные изменения заменяются нулём, результат ограничивается единицей.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -4659,7 +4678,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "B11"
     },
     {
       "number": 37,
@@ -4671,7 +4691,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Широта Nasdaq растёт, а среди трёх широт S&P растут менее двух. Проверяется только текущее наблюдение.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -4762,7 +4782,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "B12"
     },
     {
       "number": 38,
@@ -4774,7 +4795,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Широта SMA200 не ниже 60%; размах её значений за 10 баров не превышает 5 процентных пунктов, цена за эти 10 баров выросла.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -4876,7 +4897,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "B13"
     },
     {
       "number": 39,
@@ -4888,7 +4910,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "При текущей просадке не менее 3% в прошлых 252 барах ищется завершённая 20-барная коррекция близкой глубины с допуском 2 процентных пункта. Среднее ухудшение широты делится на 20 процентных пунктов.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -5019,7 +5041,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "B14"
     },
     {
       "number": 40,
@@ -5031,7 +5054,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Изменение от открытия до закрытия в процентах делится на 2 с сохранением знака; результат ограничен диапазоном −1…+1.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -5110,7 +5133,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "P01"
     },
     {
       "number": 41,
@@ -5122,7 +5146,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Зелёная свеча, минимум ниже минимума предыдущего дня, нижняя тень составляет не менее 40% полного диапазона свечи.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -5209,7 +5233,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "P02"
     },
     {
       "number": 42,
@@ -5221,7 +5246,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "ATRP(1) делится на медиану ATRP(1) предыдущих 20 баров, затем вычитается 1; результат ограничен диапазоном 0…1. Это всплеск волатильности без направления.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -5317,7 +5342,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Минимум текущего дня выше максимума максимумов предыдущих пяти баров: полный ценовой разрыв вверх.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -5447,7 +5472,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Серия из двух или трёх одноцветных свечей. Изменение от открытия первой до закрытия последней делится на 3% с сохранением знака и ограничивается диапазоном −1…+1.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -5531,7 +5556,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "P05"
     },
     {
       "number": 45,
@@ -5543,7 +5569,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Тело не больше 20% диапазона свечи, нижняя тень не меньше 40%, широта SMA50 ниже 20% и растёт. Свеча с нулевым диапазоном не образует фигуру.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -5675,7 +5701,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "P06"
     },
     {
       "number": 46,
@@ -5687,7 +5714,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Для двух ближайших реальных фьючерсов VIX рассчитывается гиперболический тангенс от 100 × (второй / первый − 1) / 5. Интерполяция 30/60 дней здесь не используется.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -5776,7 +5803,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "V01"
     },
     {
       "number": 47,
@@ -5788,7 +5816,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Число растущих соседних пар фьючерсов VIX минус число падающих пар делится на общее число пар. Берутся реальные контракты со сроком до 180 дней.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -5939,7 +5967,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Спред двух ближайших фьючерсов VIX отрицателен, а средний спред остальных соседних пар не ниже −0,5%.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -6030,7 +6058,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "V03"
     },
     {
       "number": 49,
@@ -6042,7 +6071,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Вчера ближайший спред VIX был неотрицательным, сегодня стал отрицательным. Дни смены ближайшего контракта исключены.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -6153,7 +6182,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Вчера ближайший спред VIX был неположительным, сегодня стал положительным. Дни смены ближайшего контракта исключены.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -6357,7 +6386,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Отношение текущего VIX к ближайшему фьючерсу минус 1 делится на 0,2; результат ограничен диапазоном −1…+1.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -6500,7 +6529,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "V06"
     },
     {
       "number": 52,
@@ -6512,7 +6542,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "До экспирации ближайшего фьючерса VIX осталось не более трёх календарных дней. Это контекстный признак.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -6624,7 +6654,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "V07"
     },
     {
       "number": 53,
@@ -6636,7 +6667,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Вчера VIX был не ниже 30, сегодня VIX снизился. Исходное значение VIX сохраняется отдельно.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -6757,7 +6788,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "V08"
     },
     {
       "number": 54,
@@ -6769,7 +6801,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Доля режимов Zweig Working, Strong и Classic, давших новый сигнал сегодня.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -6887,7 +6919,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "Zweig"
     },
     {
       "number": 55,
@@ -6899,7 +6932,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Плотность Zweig Working делится на 30. Дополнительно сохраняются плотность Strong и возраст обоих сигналов.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -6988,7 +7021,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "Z02"
     },
     {
       "number": 56,
@@ -7000,7 +7034,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Плотности обоих режимов Zweig Working и Strong положительны одновременно.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -7108,7 +7142,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "Zweig"
     },
     {
       "number": 57,
@@ -7120,7 +7155,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Плотность Zweig Working положительна, минимум два ряда широты падают, есть пробой EMA на закрытии и нарушен бычий порядок средних.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -7269,7 +7304,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "Z04"
     },
     {
       "number": 58,
@@ -7281,7 +7317,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Сегодня Titanic активен, вчера был неактивен: первый день сигнала.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -7378,7 +7414,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "Titanic"
     },
     {
       "number": 59,
@@ -7390,7 +7427,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Наблюдаемая непрерывная серия Titanic достигла семи торговых дней или больше.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -7488,7 +7525,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "I02"
     },
     {
       "number": 60,
@@ -7500,7 +7538,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Сегодня Titanic неактивен; последняя активная серия закончилась не более 20 баров назад.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -7597,7 +7635,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "I03"
     },
     {
       "number": 61,
@@ -7609,7 +7648,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Хотя бы один MyRSI в верхнем насыщении либо выходит из него; бычий порядок EMA, все четыре EMA растут за день, закрытие не ниже EMA20.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -7706,7 +7745,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Просадка не меньше 5%, зелёная свеча, растут минимум два ряда широты, обе серии MyRSI в нижнем насыщении.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -7878,7 +7917,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "C02"
     },
     {
       "number": 63,
@@ -7890,7 +7930,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Сегодня или вчера хотя бы одна серия MyRSI вышла из нижнего насыщения; сегодня зелёная свеча и растут минимум два ряда широты.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -7984,7 +8024,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "C03"
     },
     {
       "number": 64,
@@ -7996,7 +8037,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Недавно пробиты EMA20/50; в пределах пяти баров закрытия удерживают EMA100, цена подходила к ней на расстояние до 1%, цена и медленный MyRSI растут, нижнего насыщения нет.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -8081,7 +8122,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "C04"
     },
     {
       "number": 65,
@@ -8093,7 +8135,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Первая зелёная свеча после 1–3 баров снижения EMA20; прошлое закрытие ниже EMA20, EMA50 удержана весь эпизод, перед эпизодом был бычий порядок EMA.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -8179,7 +8221,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "C05"
     },
     {
       "number": 66,
@@ -8191,7 +8234,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Зелёная свеча пересекла EMA20 вверх; за последние 10 баров было закрытие ниже EMA50, все закрытия не ниже EMA100, минимум подходил к EMA100 на расстояние до 1%.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -8279,7 +8322,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "C06"
     },
     {
       "number": 67,
@@ -8291,7 +8335,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Сегодня возник C05 или C06, предыдущий такой подхват был 8–10 баров назад.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -8378,7 +8422,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "C07"
     },
     {
       "number": 68,
@@ -8390,7 +8435,7 @@
       "accepted_selected": true,
       "accepted_nonzero": true,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Вчера бычий порядок EMA, цена выше EMA20, обе серии MyRSI в верхнем насыщении. Сегодня обе вышли вниз из насыщения, закрытие пересекло EMA20 вниз, красное тело больше двух медианных тел предыдущих 20 баров.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -8513,7 +8558,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "C08"
     },
     {
       "number": 69,
@@ -8525,7 +8571,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Закрытие ниже EMA20, ближайший спред VIX положителен, VIX растёт.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -8725,7 +8771,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "За предыдущие 10 баров был C02 или C03; цена растёт, VIX падает, ближайший спред ещё отрицателен, но улучшается. Смена контракта исключена.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -8871,7 +8917,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Полный разрыв цены вверх, возврат минимум над одну EMA, рост минимум трёх рядов широты и возврат контанго.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -9054,7 +9100,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "C11"
     },
     {
       "number": 72,
@@ -9066,7 +9113,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "B08 положителен, просадка не меньше 5%, обе серии MyRSI в нижнем насыщении, ближайший спред VIX отрицателен. Зелёная свеча учитывается отдельно.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -9195,7 +9242,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "C12"
     },
     {
       "number": 73,
@@ -9207,7 +9255,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Сегодня медленный MyRSI_rep(14,8) с AGC(77) повторно вышел вверх из нижнего насыщения. Предыдущий выход был 5–15 торговых баров назад; между выходами был новый заход в насыщение. Сегодня зелёное тело не меньше медианного за предыдущие 20 баров. Разность широты SMA200 на двух выходах сохраняется отдельно.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -9268,7 +9316,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "U01"
     },
     {
       "number": 74,
@@ -9280,7 +9329,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Вчера бычий порядок, цена выше всех EMA, ближайший спред VIX положителен, плотность Zweig Working равна 30. Сегодня цена пробила обе EMA20/50 вниз и началась бэквордация.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -9341,7 +9390,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "U02"
     },
     {
       "number": 75,
@@ -9353,7 +9403,7 @@
       "accepted_selected": true,
       "accepted_nonzero": false,
       "status": "frozen_standard_market_rule",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Стандартная месячная экспирация SPX в третью пятницу с переносом на предыдущий торговый день, если пятница нерабочая. Календарный исследовательский признак с нулевым весом модели.",
       "references": [
         {
           "path": "docs/event-catalog-v4/catalog.json",
@@ -9414,7 +9464,8 @@
           "definition_catalogue": "D:\\CODEX_PRG\\Breadth\\docs\\event-catalog-v4\\catalog.json",
           "weight_unit": "score_points"
         }
-      }
+      },
+      "calculation_ref": "Calendar"
     },
     {
       "number": 76,
@@ -21080,7 +21131,7 @@
       "accepted_selected": false,
       "accepted_nonzero": false,
       "status": "implemented_display_enabled",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "EMA20 < EMA50 < EMA100 < EMA200. Только порядок уровней, ежедневно, без цены, наклонов и расстояний.",
       "references": [
         {
           "path": "Breeze/BreezeRules.json",
@@ -21272,7 +21323,7 @@
       "accepted_selected": false,
       "accepted_nonzero": false,
       "status": "implemented_display_enabled",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Каждая EMA20/50/100/200 ниже своего значения предыдущего торгового дня; порядок уровней не используется.",
       "references": [
         {
           "path": "Breeze/BreezeRules.json",
@@ -21464,7 +21515,7 @@
       "accepted_selected": false,
       "accepted_nonzero": false,
       "status": "implemented_display_enabled",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Медвежий порядок, все четыре EMA падают, Close ниже EMA20, четыре широты не выше зеркальных порогов, ATRP не выше границы. Сила min(целый возраст/k,1).",
       "references": [
         {
           "path": "Breeze/BreezeRules.json",
@@ -21653,7 +21704,8 @@
         },
         "outcome_basis": "HLC3 forward outcomes only; Close-based detectors unchanged; 3/5/10 bars",
         "scoring_status": "daily calculation enabled; three profile weights zero pending calibration"
-      }
+      },
+      "calculation_ref": "T03B"
     },
     {
       "number": 134,
@@ -21665,7 +21717,7 @@
       "accepted_selected": false,
       "accepted_nonzero": false,
       "status": "implemented_display_enabled",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Бычий порядок, все четыре EMA растут, Close выше EMA20, четыре широты не ниже порогов, ATRP не выше границы. Значение 1 при возрасте не меньше k, иначе 0.",
       "references": [
         {
           "path": "Breeze/BreezeRules.json",
@@ -21854,7 +21906,8 @@
         },
         "outcome_basis": "HLC3 forward outcomes only; Close-based detectors unchanged; 3/5/10 bars",
         "scoring_status": "daily calculation enabled; three profile weights zero pending calibration"
-      }
+      },
+      "calculation_ref": "T03_1"
     },
     {
       "number": 135,
@@ -21866,7 +21919,7 @@
       "accepted_selected": false,
       "accepted_nonzero": false,
       "status": "implemented_display_enabled",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "Медвежий порядок, все четыре EMA падают, Close ниже EMA20, четыре широты не выше зеркальных порогов, ATRP не выше границы. Значение 1 при возрасте не меньше k, иначе 0.",
       "references": [
         {
           "path": "Breeze/BreezeRules.json",
@@ -22055,7 +22108,8 @@
         },
         "outcome_basis": "HLC3 forward outcomes only; Close-based detectors unchanged; 3/5/10 bars",
         "scoring_status": "daily calculation enabled; three profile weights zero pending calibration"
-      }
+      },
+      "calculation_ref": "T03_1B"
     },
     {
       "number": 136,
@@ -22067,7 +22121,7 @@
       "accepted_selected": false,
       "accepted_nonzero": false,
       "status": "implemented_display_enabled",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "EMA20 падает; EMA50 растёт; EMA100 растёт; EMA200 растёт. Сравнение со своим предыдущим торговым днём; порядок уровней не используется.",
       "references": [
         {
           "path": "Breeze/BreezeRules.json",
@@ -22259,7 +22313,7 @@
       "accepted_selected": false,
       "accepted_nonzero": false,
       "status": "implemented_display_enabled",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "EMA20 растёт; EMA50 падает; EMA100 растёт; EMA200 растёт. Сравнение со своим предыдущим торговым днём; порядок уровней не используется.",
       "references": [
         {
           "path": "Breeze/BreezeRules.json",
@@ -22451,7 +22505,7 @@
       "accepted_selected": false,
       "accepted_nonzero": false,
       "status": "implemented_display_enabled",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "EMA20 падает; EMA50 падает; EMA100 растёт; EMA200 растёт. Сравнение со своим предыдущим торговым днём; порядок уровней не используется.",
       "references": [
         {
           "path": "Breeze/BreezeRules.json",
@@ -22643,7 +22697,7 @@
       "accepted_selected": false,
       "accepted_nonzero": false,
       "status": "implemented_display_enabled",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "EMA20 растёт; EMA50 падает; EMA100 падает; EMA200 падает. Сравнение со своим предыдущим торговым днём; порядок уровней не используется.",
       "references": [
         {
           "path": "Breeze/BreezeRules.json",
@@ -22835,7 +22889,7 @@
       "accepted_selected": false,
       "accepted_nonzero": false,
       "status": "implemented_display_enabled",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "EMA20 падает; EMA50 растёт; EMA100 падает; EMA200 падает. Сравнение со своим предыдущим торговым днём; порядок уровней не используется.",
       "references": [
         {
           "path": "Breeze/BreezeRules.json",
@@ -23027,7 +23081,7 @@
       "accepted_selected": false,
       "accepted_nonzero": false,
       "status": "implemented_display_enabled",
-      "definition": "Рабочий детектор описан в BreezeRules.json.",
+      "definition": "EMA20 растёт; EMA50 растёт; EMA100 падает; EMA200 падает. Сравнение со своим предыдущим торговым днём; порядок уровней не используется.",
       "references": [
         {
           "path": "Breeze/BreezeRules.json",
@@ -23496,6 +23550,1296 @@
         "analysis": "D:/CODEX_PRG/Breadth/research/artifacts/contango2_research_v1/analysis.md",
         "implementation_note": "D:/CODEX_PRG/Breadth/research/artifacts/contango2_research_v1/transition-stabilization.md"
       }
+    },
+    {
+      "number": 150,
+      "id": "B15",
+      "name": "Отсроченное окно Nasdaq Repair",
+      "family": "B",
+      "kind": "lifecycle",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "implemented",
+      "definition": "First 70% или Confirmed 75% начинает либо перезапускает 96-сессионный период Nasdaq Repair. D01–48: значение 0; D49–64: значение 1; D65–96: значение 2/3; затем 0.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {
+        "id": "B15",
+        "name": "Отсроченное окно Nasdaq Repair",
+        "family": "B",
+        "kind": "lifecycle",
+        "catalogue_status": "implemented",
+        "source_meaning": "Быстрое восстановление широты Nasdaq имеет отсроченный, а не мгновенный вклад в Rules1.",
+        "proposed_definition": "После восстановления Up Issues из зоны ниже 25% и Up Volume из зоны ниже 30% к First70/Confirmed75 вести возраст 96 сессий; применять 0 / +7,5 / +5 баллов по окнам.",
+        "lifecycle": "Каждый новый First70 или Confirmed75 перезапускает день 1; вклад начинается только с D49 и заканчивается после D96.",
+        "unresolved": "Результат оптимизирован на доступной истории SPY и не является независимым out-of-sample подтверждением; сигнал не является отдельным приказом на покупку."
+      },
+      "calculation_ref": "NasdaqRepair"
+    },
+    {
+      "number": 151,
+      "id": "B16",
+      "name": "Ступенчатое окно разворота VXN",
+      "family": "B",
+      "kind": "lifecycle",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "implemented",
+      "definition": "Для ^VXN рассчитывается ранг закрытия в диапазоне последних 8 торговых сессий. После пересечения 98% сверху вниз ожидается пересечение 25% сверху вниз в течение 1–3 сессий. Коррекция QQQ измеряется от максимального Close последних 100 сессий в день сигнала: при коррекции менее 1% или не менее 5% множитель равен 1, в зоне 1–<5% — 0,5. В дни 1–9 применяется этот множитель, в дни 10–11 — 0,8 от него. Подтверждённое событие не отменяется последующим пропуском VXN.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {
+        "id": "B16",
+        "name": "Ступенчатое окно разворота VXN",
+        "family": "B",
+        "kind": "lifecycle",
+        "catalogue_status": "implemented",
+        "source_meaning": "Снижение ожидаемой волатильности Nasdaq-100 после повышенного режима используется как краткосрочный бычий фактор Rules1.",
+        "proposed_definition": "Range rank ^VXN: 8 сессий; красная линия 98%; зелёная линия 25%; переход 1–3 сессии. Коррекция QQQ от 100-дневного максимума: <1% или ≥5% — +10/+8, 1–<5% — +5/+4 в дни 1–9/10–11.",
+        "lifecycle": "Новый сигнал во время 11-сессионного окна игнорируется. Режим коррекции QQQ фиксируется при подтверждении. Последующий пропуск VXN или QQQ не отменяет событие и не меняет его вес.",
+        "unresolved": "V-образные зоны выбраны по 77 историческим сигналам и требуют независимой out-of-sample проверки; рабочий расчёт использует известный Close QQQ дня сигнала без заглядывания в следующее открытие."
+      },
+      "calculation_ref": "VxnReversal"
+    },
+    {
+      "number": 152,
+      "id": "B17",
+      "name": "S&P 500 Stock Drawdowns",
+      "family": "B",
+      "kind": "event",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "operational_no_score",
+      "definition": "Массовая просадка компонентов S&P 500; четыре режима; подтверждение, TOP/LOW, ступенчатые выходы.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {},
+      "calculation_ref": "StockDrawdowns",
+      "operational": true
+    },
+    {
+      "number": 153,
+      "id": "B18",
+      "name": "S&P 500 Recovery",
+      "family": "B",
+      "kind": "event",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "operational_no_score",
+      "definition": "Трёх- и четырёхдневные сигналы восстановления; пятидневный сигнал только при отсутствии обоих предыдущих сигналов от того же минимума; удержание, люстра и Take Profit.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {},
+      "calculation_ref": "Recovery",
+      "operational": true
+    },
+    {
+      "number": 154,
+      "id": "U04",
+      "name": "Экспирация VIX",
+      "family": "U",
+      "kind": "event",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "operational_no_score",
+      "definition": "Расчётная дата стандартного фьючерса VIX; календарное уведомление.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {},
+      "calculation_ref": "Calendar",
+      "operational": true
+    },
+    {
+      "number": 155,
+      "id": "H01",
+      "name": "Ранний поворот при нижнем MyRSI",
+      "family": "H",
+      "kind": "rules2",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "rules2_factor",
+      "definition": "Первый зелёный бар: MyRSI ≤ −0,9, тело ≥ 10% диапазона дня, растут не менее трёх из четырёх широт.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {},
+      "calculation_ref": "Rules2.H01",
+      "model_only": "Rules2"
+    },
+    {
+      "number": 156,
+      "id": "H02",
+      "name": "Подтверждённый срыв раннего восстановления",
+      "family": "H",
+      "kind": "rules2",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "rules2_factor",
+      "definition": "В течение 6 сессий после H01: закрытие ниже минимума якорного дня и не менее трёх широт не растут.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {},
+      "calculation_ref": "Rules2.H02",
+      "model_only": "Rules2"
+    },
+    {
+      "number": 157,
+      "id": "H03",
+      "name": "Возврат над EMA20 при удержанной EMA50",
+      "family": "H",
+      "kind": "rules2",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "rules2_factor",
+      "definition": "Закрытие пересекает EMA20 вверх; 5 последних закрытий не ниже EMA50; EMA50 не падает; порядок EMA бычий.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {},
+      "calculation_ref": "Rules2.H03",
+      "model_only": "Rules2"
+    },
+    {
+      "number": 158,
+      "id": "H04",
+      "name": "Слабая быстрая широта при устойчивой долгой",
+      "family": "H",
+      "kind": "rules2",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "rules2_factor",
+      "definition": "B50 ниже 67,5 и снизилась минимум на 7,5 п.п. за 11 сессий; B200 выше 57,5 и выросла минимум на 2,5 п.п. за 35 сессий.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {},
+      "calculation_ref": "Rules2.H04",
+      "model_only": "Rules2"
+    },
+    {
+      "number": 159,
+      "id": "H05",
+      "name": "Ценовой стресс при сохраняющемся контанго VIX",
+      "family": "H",
+      "kind": "rules2",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "rules2_factor",
+      "definition": "Не менее 4 сессий: цена ниже EMA20, MyRSI ниже −0,2, ближайший спред VIX выше 0,5%, а рабочее состояние Contango New не ниже Contango. Ролловер обнуляет возраст.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {},
+      "calculation_ref": "Rules2.H05",
+      "model_only": "Rules2"
+    },
+    {
+      "number": 160,
+      "id": "H06",
+      "name": "Новый минимум без ухудшения низкой широты",
+      "family": "H",
+      "kind": "rules2",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "rules2_factor",
+      "definition": "Цена ниже минимума предыдущих 20 сессий; B100 ≤ 10 и не хуже уровня широты на прежнем минимуме с допуском одного участника.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {},
+      "calculation_ref": "Rules2.H06",
+      "model_only": "Rules2"
+    },
+    {
+      "number": 161,
+      "id": "F01",
+      "name": "Согласованная скорость четырёх широт",
+      "family": "F",
+      "kind": "rules2",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "rules2_factor",
+      "definition": "Скорости четырёх широт за 7 сессий согласованы минимум у трёх; средняя скорость и разброс проходят принятые пороги.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {},
+      "calculation_ref": "Rules2.F01",
+      "model_only": "Rules2"
+    },
+    {
+      "number": 162,
+      "id": "F02",
+      "name": "Согласованные расстояния и наклоны EMA",
+      "family": "F",
+      "kind": "rules2",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "rules2_factor",
+      "definition": "Три зазора и четыре наклона EMA за 4 сессии нормированы на ATRP; согласованы все семь компонентов.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {},
+      "calculation_ref": "Rules2.F02",
+      "model_only": "Rules2"
+    },
+    {
+      "number": 163,
+      "id": "F03",
+      "name": "Асимметрия падения и восстановления",
+      "family": "F",
+      "kind": "rules2",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "rules2_factor",
+      "definition": "Пик и дно ищутся в 63 сессиях; падение не менее 2%, восстановление не старше 20 сессий.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {},
+      "calculation_ref": "Rules2.F03",
+      "model_only": "Rules2"
+    },
+    {
+      "number": 164,
+      "id": "F04",
+      "name": "Относительный объём SPY и движение цены",
+      "family": "F",
+      "kind": "rules2",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "rules2_factor",
+      "definition": "Объём к медиане предыдущих 10 сессий ≥ 1,5 и абсолютное движение цены ≥ 0,25 ATR; знак задаёт движение цены.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {},
+      "calculation_ref": "Rules2.F04",
+      "model_only": "Rules2"
+    },
+    {
+      "number": 165,
+      "id": "EMA",
+      "name": "Контекст порядка четырёх EMA",
+      "family": "EMA",
+      "kind": "rules2",
+      "runtime_available": true,
+      "accepted_selected": false,
+      "accepted_nonzero": false,
+      "status": "rules2_factor",
+      "definition": "+1 при EMA20>EMA50>EMA100>EMA200; −1 при обратном порядке; 0 в смешанном состоянии.",
+      "references": [],
+      "accepted_membership": {},
+      "research_record": {},
+      "calculation_ref": "Rules2.EMA",
+      "model_only": "Rules2"
     }
-  ]
+  ],
+  "calculations": {
+    "Zweig": {
+      "SmoothingPeriod": 10,
+      "ClassicStartLevel": 40.0,
+      "ClassicEndLevel": 61.5,
+      "ClassicTransitionWindow": 10,
+      "TriggerLevel": 60,
+      "StrongTransitionDays": 11,
+      "StrongMinimumMove": 21,
+      "WorkingTransitionDays": 13,
+      "WorkingMinimumMove": 15,
+      "DensityEnds": [
+        50,
+        65,
+        85
+      ],
+      "Densities": [
+        30,
+        15,
+        5
+      ]
+    },
+    "Titanic": {
+      "AnnualHighLookback": 252,
+      "RecentHighWindow": 7,
+      "HighTolerancePercent": 3.0,
+      "PersistentDays": 7,
+      "UseBreadthFilter": false,
+      "BreadthThreshold": 35.0,
+      "MinimumValidMembers": 80
+    },
+    "NasdaqRepair": {
+      "DefaultIssuesLow": 25.0,
+      "DefaultVolumeLow": 30.0,
+      "DefaultPreliminaryLevel": 70.0,
+      "DefaultConfirmedLevel": 75.0,
+      "DefaultMaximumWait": 3,
+      "DefaultConfirmationGap": 1,
+      "DefaultActiveBars": 96,
+      "ScoreStartAge": 48,
+      "ScoreFadeAge": 64,
+      "ScoreEndAge": 96,
+      "ScoreFadeMultiplier": 0.6666666666666666
+    },
+    "VxnReversal": {
+      "RangeSessions": 8,
+      "BuyBelow": 25.0,
+      "ArmAtOrAbove": 98.0,
+      "RedToGreenMaximum": 3,
+      "FullWeightSessions": 9,
+      "FadeSessions": 2,
+      "FadeMultiplier": 0.8,
+      "QqqDrawdownLookback": 100,
+      "NearHighMaximum": 1.0,
+      "DeepCorrectionMinimum": 5.0,
+      "WeakZoneMultiplier": 0.5
+    },
+    "StockDrawdowns": {
+      "ConfirmationNearHigh": 5.0,
+      "ExitAges": [
+        16,
+        32,
+        48
+      ],
+      "Presets": [
+        {
+          "Name": "Wealth-Lab Optimization",
+          "PeakSessions": 48,
+          "DrawdownDepth": 6,
+          "EntryLevel": 60,
+          "Confirm": true,
+          "UseTop": true,
+          "TopLevel": 99,
+          "UseLow": true,
+          "LowLevel": 17
+        },
+        {
+          "Name": "Sentiment Trader 5%/85%",
+          "PeakSessions": 48,
+          "DrawdownDepth": 5,
+          "EntryLevel": 85,
+          "Confirm": false,
+          "UseTop": false,
+          "TopLevel": 99,
+          "UseLow": false,
+          "LowLevel": 17
+        },
+        {
+          "Name": "Sentiment Trader 10%/66%",
+          "PeakSessions": 48,
+          "DrawdownDepth": 10,
+          "EntryLevel": 66,
+          "Confirm": false,
+          "UseTop": false,
+          "TopLevel": 99,
+          "UseLow": false,
+          "LowLevel": 17
+        },
+        {
+          "Name": "Sentiment Trader 20%/40%",
+          "PeakSessions": 48,
+          "DrawdownDepth": 20,
+          "EntryLevel": 40,
+          "Confirm": false,
+          "UseTop": false,
+          "TopLevel": 99,
+          "UseLow": false,
+          "LowLevel": 17
+        }
+      ],
+      "PeakChoices": [
+        24,
+        36,
+        48,
+        64
+      ],
+      "DepthChoices": [
+        4,
+        5,
+        6,
+        8,
+        10,
+        12,
+        14,
+        16,
+        20
+      ],
+      "EntryChoices": [
+        40,
+        45,
+        50,
+        55,
+        60,
+        65,
+        66,
+        70,
+        75,
+        80,
+        85,
+        90,
+        95
+      ],
+      "TopChoices": [
+        90,
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99
+      ],
+      "LowChoices": [
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "StatisticsHorizons": [
+        8,
+        16,
+        32,
+        48,
+        64,
+        96
+      ],
+      "ResearchSentiment": [
+        [
+          "5%/85%",
+          "около 74%",
+          "—"
+        ],
+        [
+          "10%/66%",
+          "82%",
+          "+6,5%"
+        ],
+        [
+          "20%/40%",
+          "85%",
+          "+8,0%"
+        ]
+      ],
+      "ResearchWealthLab": [
+        [
+          "48/6%/85%, подтверждение, выход через 64 сессии",
+          "10/11"
+        ]
+      ]
+    },
+    "Recovery": {
+      "Three": 4.5,
+      "Four": 6.25,
+      "Five": 5.0,
+      "Trail": 3.75,
+      "Target": 20,
+      "MinimumThreshold": 4.0,
+      "MaximumThreshold": 6.0,
+      "ThresholdStep": 0.25,
+      "FloorLookback": 8,
+      "RsiWarmup": 10,
+      "RsiPrecision": 3,
+      "RsiFloor": -1.0,
+      "RegularHold": 16,
+      "ConfirmedHold": 20,
+      "FloorOutcomeSessions": 25,
+      "FourthDayStudy": [
+        [
+          4,
+          22,
+          11,
+          19,
+          11
+        ],
+        [
+          4.25,
+          16,
+          7,
+          13,
+          7
+        ],
+        [
+          4.5,
+          14,
+          6,
+          11,
+          6
+        ],
+        [
+          4.75,
+          12,
+          5,
+          9,
+          5
+        ],
+        [
+          5,
+          10,
+          5,
+          7,
+          5
+        ],
+        [
+          5.25,
+          9,
+          5,
+          6,
+          5
+        ],
+        [
+          5.5,
+          7,
+          4,
+          4,
+          4
+        ],
+        [
+          5.75,
+          7,
+          4,
+          4,
+          4
+        ],
+        [
+          6,
+          6,
+          3,
+          3,
+          3
+        ]
+      ],
+      "ComparisonYears": [
+        12,
+        10
+      ],
+      "AlternativeSymbols": [
+        "QQQ",
+        "RSP",
+        "DIA"
+      ]
+    },
+    "Contango": {
+      "MaximumDays": 180,
+      "FrontTolerancePct": 0.5,
+      "TailTolerancePct": 1.0,
+      "TailCumulativeLimitPct": 1.5,
+      "SpotStressTolerancePct": 0.5,
+      "SlopeScale": 5.0,
+      "PairBalanceWeight": 0.65,
+      "SlopeWeight": 0.35,
+      "ExpirySubstitutionDays": 1,
+      "VixHighShockPct": 10.0,
+      "FrontPairs": 2,
+      "TailStartDays": 90,
+      "StressAtrp": 2.0,
+      "StrongScore": 0.6,
+      "DirectionalScore": 0.18,
+      "StrongCap": 0.599999,
+      "MixedCap": 0.179999,
+      "ConfirmationSessions": 2,
+      "SvxyBuySessions": 60
+    },
+    "Fuzzy": {
+      "PricePeakWindow": 252,
+      "BreadthPeakWindow": 63,
+      "ShortMomentumWindow": 5,
+      "MediumMomentumWindow": 10,
+      "breadthDelta5": [
+        0.35,
+        0.3,
+        0.25,
+        0.1
+      ],
+      "extreme50": [
+        4.0,
+        24.0
+      ],
+      "extreme100": [
+        8.0,
+        30.0
+      ],
+      "extreme200": [
+        12.0,
+        34.0
+      ],
+      "extremeNasdaq": [
+        8.0,
+        32.0
+      ],
+      "broadLow": [
+        0.35,
+        0.3,
+        0.25,
+        0.1
+      ],
+      "fastWeak": [
+        20.0,
+        55.0
+      ],
+      "mediumWeak": [
+        18.0,
+        55.0
+      ],
+      "slowWeak": [
+        15.0,
+        50.0
+      ],
+      "slowStrong": [
+        50.0,
+        78.0
+      ],
+      "deepDrawdown": [
+        0.07,
+        0.28
+      ],
+      "breadthFalling": [
+        0.5,
+        11.0
+      ],
+      "breadthRecovering": [
+        0.5,
+        11.0
+      ],
+      "priceRecovering": [
+        0.065
+      ],
+      "priceRollingOver": [
+        0.055
+      ],
+      "priceDeclining": [
+        0.01,
+        0.14
+      ],
+      "myRsiLow": [
+        -0.98,
+        -0.68
+      ],
+      "myRsiHigh": [
+        0.68,
+        0.98
+      ],
+      "priorLow": [
+        -0.98,
+        -0.72
+      ],
+      "priorHigh": [
+        0.72,
+        0.98
+      ],
+      "releaseFromLow": [
+        0.005,
+        0.12
+      ],
+      "releaseFromHigh": [
+        0.005,
+        0.12
+      ],
+      "recentReleaseFromLow": [
+        0.82
+      ],
+      "recentReleaseFromHigh": [
+        0.82
+      ],
+      "fastMyRsiLow": [
+        -0.98,
+        -0.68
+      ],
+      "previousFastHigh": [
+        0.72,
+        0.98
+      ],
+      "fastReleaseFromHigh": [
+        0.005,
+        0.12
+      ],
+      "belowEma20": [
+        -0.025,
+        0.005
+      ],
+      "belowEma50": [
+        -0.035,
+        0.005
+      ],
+      "belowEma100": [
+        -0.045,
+        0.005
+      ],
+      "belowEma200": [
+        -0.055,
+        0.005
+      ],
+      "emaDamage": [
+        0.15,
+        0.25,
+        0.27,
+        0.33
+      ],
+      "recentDeepFall": [
+        0.035,
+        0.12
+      ],
+      "deepFallContext": [
+        0.55,
+        0.25,
+        0.2
+      ],
+      "breadthTurnUp": [
+        0.82
+      ],
+      "redDay": [
+        -0.001
+      ],
+      "largeRedDay": [
+        1.5,
+        2.2
+      ],
+      "bottomConfirmation": [
+        0.45,
+        0.35,
+        0.2
+      ],
+      "dailyPriceTurn": [
+        -0.002,
+        0.018
+      ],
+      "reversalConfirmation": [
+        0.55,
+        0.25,
+        0.2
+      ],
+      "releaseBuy": [
+        0.08,
+        0.45,
+        0.72,
+        0.28
+      ],
+      "breadthLeadBuy": [
+        0.24,
+        0.68
+      ],
+      "averagePeakGap": [
+        0.3,
+        0.3,
+        0.25,
+        0.15
+      ],
+      "breadthBelowPriorHigh": [
+        5.0,
+        28.0
+      ],
+      "nearPriceHigh": [
+        0.015,
+        0.105
+      ],
+      "multiHorizonWeakening": [
+        0.3,
+        0.3,
+        0.25,
+        0.15
+      ],
+      "technicalRollOver": [
+        0.45,
+        0.35,
+        0.2
+      ],
+      "prepareSell": [
+        0.35,
+        0.65,
+        0.35
+      ],
+      "reduceRisk": [
+        0.5,
+        0.3,
+        0.2
+      ],
+      "horizonDisagreement": [
+        12.0,
+        42.0
+      ],
+      "unresolvedWeakness": [
+        0.45,
+        0.35,
+        0.2
+      ],
+      "caution": [
+        0.8,
+        0.9,
+        0.75,
+        0.42,
+        0.58
+      ],
+      "combinedBuy": [
+        0.2
+      ],
+      "strongBuy": [
+        0.62,
+        0.92
+      ],
+      "ordinaryBuy": [
+        0.2,
+        0.85
+      ],
+      "neutral": [
+        0.18,
+        0.72
+      ],
+      "confidence": [
+        0.55,
+        0.45
+      ],
+      "score": [
+        0.5,
+        0.5
+      ],
+      "prepareBuySuppression": [
+        0.88
+      ],
+      "prepareSellProtection": [
+        0.72
+      ],
+      "reduceRiskProtection": [
+        0.58
+      ],
+      "prepareSellActivation": [
+        0.22
+      ],
+      "reduceRiskActivation": [
+        0.22
+      ],
+      "cautionActivation": [
+        0.24
+      ],
+      "RecentDeclineLookback": 15,
+      "VolatilityLookback": 20,
+      "priceEma20": [
+        -0.008,
+        0.012
+      ],
+      "order20_50": [
+        -0.004,
+        0.008
+      ],
+      "order50_100": [
+        -0.004,
+        0.01
+      ],
+      "order100_200": [
+        -0.006,
+        0.015
+      ],
+      "emaOrderWeights": [
+        0.22,
+        0.28,
+        0.25,
+        0.25
+      ],
+      "breadthTurnThresholds": [
+        -0.25,
+        3.5
+      ],
+      "breadthTurnWeights": [
+        0.3,
+        0.28,
+        0.25,
+        0.17
+      ]
+    },
+    "MyRsi": {
+      "MyRsiPeriod": 14,
+      "FastMyRsiPeriod": 10,
+      "MyRsiSmoothPeriod": 8,
+      "AgcHalfLife": 77,
+      "Saturation": 0.999
+    },
+    "TradingChandelier": {
+      "StopPercent": 3.75,
+      "ReentryDelayBars": 1
+    },
+    "Rules1Core": {
+      "Warmup": 252,
+      "CompleteHistory": 20,
+      "EmaPeriods": [
+        20,
+        50,
+        100,
+        200
+      ],
+      "ShortWindow": 5,
+      "MediumWindow": 10
+    },
+    "Calendar": {
+      "NoticeDays": 2
+    },
+    "Sentiment": {
+      "ArsiPeriod": 14,
+      "HurstPeriod": 120,
+      "CmfPeriod": 80,
+      "DecibelPeriod": 96,
+      "JockerEmaPeriod": 3,
+      "JockerHighLowPeriod": 65,
+      "MarketBreadthEmaPeriod": 1,
+      "MarketBreadthVwmaPeriod": 64,
+      "Zz1SmoothingPeriod": 8,
+      "Zz1Shift": 3,
+      "Zz2ReversalPercentage": 2.5,
+      "Zz3AtrpPeriod": 14,
+      "Zz3ForwardSessions": 7,
+      "Zz3AtrpThreshold": 0.6
+    },
+    "Rules2": {
+      "H01": {
+        "saturation_threshold": -0.9,
+        "rising_breadths": 3,
+        "minimum_bullish_body_fraction": 0.1
+      },
+      "H02": {
+        "watch_sessions": 6,
+        "falling_breadths": 3
+      },
+      "H03": {
+        "hold_sessions": 5,
+        "slope_lookback": 5,
+        "minimum_slope_tr": 0.0,
+        "cross_margin_fraction": 0.0,
+        "ema50_tolerance_fraction": 0.0,
+        "require_bull_order": true
+      },
+      "H04": {
+        "short_lookback": 11,
+        "long_lookback": 35,
+        "b50_level": 67.5,
+        "b200_level": 57.5,
+        "minimum_b50_decline": 7.5,
+        "minimum_b200_increase": 2.5
+      },
+      "H05": {
+        "minimum_age_sessions": 4,
+        "rsi_upper_level": -0.2,
+        "ema20_margin_fraction": 0.0,
+        "minimum_front_spread_pct": 0.5,
+        "minimum_m1_days": 0
+      },
+      "H06": {
+        "price_lookback": 20,
+        "breadth_upper_level": 10.0,
+        "participant_tolerance_steps": 1.0,
+        "extra_tolerance_points": 0.0,
+        "minimum_price_break_fraction": 0.0
+      },
+      "F01": {
+        "lookback_sessions": 7,
+        "speed_scale_points_per_session": 1.5,
+        "minimum_agreement_count": 3,
+        "maximum_velocity_spread": 5.0,
+        "minimum_mean_absolute_speed": 0.5
+      },
+      "F02": {
+        "slope_lookback_sessions": 4,
+        "strength_scale": 1.5,
+        "slope_multiplier": 5.0,
+        "minimum_agreement_count": 7,
+        "minimum_strength": 0.25
+      },
+      "F03": {
+        "minimum_drawdown_fraction": 0.02,
+        "minimum_recovery_fraction": 0.0,
+        "minimum_fall_age": 0,
+        "maximum_recovery_age": 20,
+        "asymmetry_scale": 1.0,
+        "peak_lookback_sessions": 63
+      },
+      "F04": {
+        "median_lookback_sessions": 10,
+        "volume_ratio_cap": 2.0,
+        "minimum_price_move_atr": 0.25,
+        "feature_scale": 0.5,
+        "minimum_volume_ratio": 1.5
+      },
+      "EMA": {}
+    },
+    "T03B": {
+      "atrp_max_percent": 2,
+      "breadth_thresholds": [
+        50,
+        50,
+        50,
+        50
+      ],
+      "confirmation_bars": 5
+    },
+    "T03_1": {
+      "atrp_max_percent": 2,
+      "breadth_thresholds": [
+        50,
+        50,
+        50,
+        50
+      ],
+      "confirmation_bars": 5
+    },
+    "T03_1B": {
+      "atrp_max_percent": 2,
+      "breadth_thresholds": [
+        50,
+        50,
+        50,
+        50
+      ],
+      "confirmation_bars": 5
+    },
+    "T08": {
+      "PeakWindow": 252,
+      "DrawdownScale": 20
+    },
+    "T03": {
+      "BreadthMinimum": 50,
+      "AtrpMaximum": 2,
+      "ConfirmationSessions": 5
+    },
+    "T05": {
+      "DistanceScale": 0.1
+    },
+    "T06": {
+      "ConvergenceMaximum": 0.02
+    },
+    "T09": {
+      "DownFactor": 0.99,
+      "UpFactor": 1.01,
+      "Lookback": 20,
+      "LegScale": 3
+    },
+    "T10": {
+      "DrawdownScale": 0.2
+    },
+    "E04": {
+      "GraceSessions": 4
+    },
+    "E07": {
+      "Lookback": 19
+    },
+    "B02": {
+      "Sma50Upper": 8,
+      "Sma50Range": 5,
+      "Sma100Upper": 12,
+      "Sma100Range": 5,
+      "Sma200Upper": 20,
+      "Sma200Range": 10
+    },
+    "B03": {
+      "Upper": 15,
+      "Range": 10
+    },
+    "B06": {
+      "RisingBreadths": 2
+    },
+    "B08": {
+      "SearchExclusion": 2,
+      "RetestFactor": 1.005,
+      "ReboundFactor": 1.01
+    },
+    "B10": {
+      "FastWeak": 50,
+      "SlowStrong": 50
+    },
+    "B11": {
+      "ImpulseScale": 10
+    },
+    "B12": {
+      "RisingBreadthsMaximum": 2
+    },
+    "B13": {
+      "MinimumBreadth": 60,
+      "BreadthRange": 5,
+      "Lookback": 10
+    },
+    "B14": {
+      "AnalogueWindow": 252,
+      "DepthTolerance": 2,
+      "MinimumDrawdown": 3,
+      "BreadthScale": 20,
+      "CorrectionRecoveryFactor": 1.02,
+      "LocalLookback": 20
+    },
+    "P01": {
+      "BodyScale": 2
+    },
+    "P02": {
+      "WickFraction": 0.4
+    },
+    "P05": {
+      "MaximumRun": 3,
+      "MinimumRun": 2,
+      "ReturnScale": 3
+    },
+    "P06": {
+      "BodyFraction": 0.2,
+      "WickFraction": 0.4,
+      "BreadthMaximum": 20
+    },
+    "V01": {
+      "SpreadScale": 5
+    },
+    "V03": {
+      "FarSpreadMinimum": -0.5
+    },
+    "V06": {
+      "SpotScale": 0.2
+    },
+    "V07": {
+      "NearExpiryDays": 3
+    },
+    "V08": {
+      "HighVix": 30
+    },
+    "Z02": {
+      "DensityScale": 30
+    },
+    "Z04": {
+      "FallingBreadths": 2
+    },
+    "I02": {
+      "PersistentSessions": 7
+    },
+    "I03": {
+      "EndAge": 20
+    },
+    "C02": {
+      "DrawdownMinimum": 5,
+      "RisingBreadths": 2
+    },
+    "C03": {
+      "RisingBreadths": 2
+    },
+    "C04": {
+      "Ema100TouchFactor": 1.01
+    },
+    "C05": {
+      "MaximumPriorDecline": 4,
+      "MinimumDecline": 1,
+      "MaximumDecline": 3
+    },
+    "C06": {
+      "Ema100TouchFactor": 1.01
+    },
+    "C07": {
+      "MinimumGap": 8,
+      "MaximumGap": 10
+    },
+    "C08": {
+      "BodyMultiplier": 2
+    },
+    "C11": {
+      "RisingBreadths": 3
+    },
+    "C12": {
+      "DrawdownMinimum": 5
+    },
+    "U01": {
+      "MinimumGap": 5,
+      "MaximumGap": 15,
+      "BodyMedianLookback": 20
+    },
+    "U02": {
+      "PriorZweigDensity": 30
+    },
+    "B09": {
+      "TrendFirst": 5,
+      "TrendSecond": 10,
+      "Confirmation": 3,
+      "ReferenceWindow": 8
+    },
+    "TradingEnsemble": {
+      "PerformanceLookbackBars": 125,
+      "WarmupBars": 175,
+      "ForecastFactors": [
+        0.98,
+        0.99,
+        1.0,
+        1.01,
+        1.02
+      ],
+      "SentimentSmoothing": 1,
+      "SentimentCenter": 50.0,
+      "SentimentScale": 50.0,
+      "PanicCenter": 0.5,
+      "TrendScale": 0.1,
+      "AroonCenter": 50.0,
+      "AroonScale": 50.0,
+      "DiMinusCenter": 30.0,
+      "DiPlusCenter": 25.0,
+      "DiScale": 30.0,
+      "AngleScale": 180.0,
+      "HurstFisherPeriod": 3,
+      "HurstFisherScale": 1.0,
+      "HurstScale": 7.0,
+      "HurstCenter": 0.6,
+      "CmfFisherPeriod": 3,
+      "CmfFisherScale": 10.0,
+      "CmfOffset": 0.1,
+      "DecibelFisherPeriod": 8,
+      "DecibelFisherScale": 0.1,
+      "DecibelOffset": 0.55,
+      "JockerScale": 4.0,
+      "JockerCenter": 0.25,
+      "MarketBreadthSymbols": [
+        "SPY",
+        "XLV",
+        "XLU",
+        "XLE",
+        "XLP"
+      ],
+      "MarketBreadthCenter": 50.0,
+      "MarketBreadthScale": 0.01,
+      "AgcDecay": 0.991,
+      "TrainingWindows": [
+        [
+          "2020-02-27",
+          "2022-10-18"
+        ],
+        [
+          "2026-02-01",
+          "2026-07-21"
+        ]
+      ]
+    }
+  },
+  "calculation_references": {
+    "Z01": "Zweig",
+    "Z02": "Zweig",
+    "Z03": "Zweig",
+    "Z04": "Zweig",
+    "I01": "Titanic",
+    "I02": "Titanic",
+    "I03": "Titanic",
+    "B15": "NasdaqRepair",
+    "B16": "VxnReversal",
+    "B17": "StockDrawdowns",
+    "B18": "Recovery",
+    "U03": "Calendar",
+    "U04": "Calendar"
+  },
+  "notifications": {
+    "order": [
+      "U03",
+      "R01",
+      "B15",
+      "B17",
+      "B18"
+    ],
+    "vix_calendar": "U04"
+  }
 }

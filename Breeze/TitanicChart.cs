@@ -40,6 +40,7 @@ internal sealed class TitanicChart : Border
     private double _dividerCenterY;
     private double _dividerOffset;
     private bool _paneResizeActive;
+    private double _horizontalSlots = 1.0;
 
     public event Action<DateTime>? CursorDateChanged;
     public event Action<int>? PersistentDaysChanged;
@@ -75,7 +76,14 @@ internal sealed class TitanicChart : Border
         _showTitanicValue = titanicValue;
         if (IsVisible) RenderSeries();
     }
-    public void SetViewport(DateTime start, DateTime end) { _viewportStart = start; _viewportEnd = end; if (IsVisible) RenderSeries(); }
+    public void SetViewport(DateTime start, DateTime end)
+    {
+        if (_viewportStart == start && _viewportEnd == end)
+            return;
+        _viewportStart = start;
+        _viewportEnd = end;
+        if (IsVisible) RenderSeries();
+    }
     public void SetCursorDate(DateTime? date) { _cursorDate = date; if (IsVisible) DrawCursor(); }
     public void SetCursorPinned(bool pinned) { if (_cursorPinned == pinned) return; _cursorPinned = pinned; if (IsVisible) DrawCursor(); }
     public void Refresh() => RenderSeries();
@@ -134,13 +142,14 @@ internal sealed class TitanicChart : Border
         _dividerOffset = paneGap - 5.5;
         _dividerCenterY = breadthTop - 5.5;
         _fullPlotHeight = breadthTop + breadthHeight - _top;
-        double slot = _width / Math.Max(1, _rendered.Count - 1);
+        _horizontalSlots = Math.Max(1, _rendered.Count - 1);
+        double slot = _width / _horizontalSlots;
         double min = _rendered.Min(point => point.QqqLow);
         double max = _rendered.Max(point => point.QqqHigh);
         double range = Math.Max(0.01, max - min);
         min -= range * 0.06;
         max += range * 0.06;
-        double X(int index) => _left + _width * index / Math.Max(1, _rendered.Count - 1);
+        double X(int index) => _left + _width * index / _horizontalSlots;
         double Y(double value) => _top + _height * (1.0 - (value - min) / (max - min));
         double[] visibleBreadth = _rendered
             .SelectMany(point => new[]
@@ -155,8 +164,8 @@ internal sealed class TitanicChart : Border
         double BreadthY(double value) => breadthTop + breadthHeight * (1.0 - Math.Clamp(value, 0.0, breadthMax) / breadthMax);
         double TitanicY(double value) => breadthTop + breadthHeight * (1.0 - Math.Clamp(value, 0.0, 1.0));
 
-        AddText("SentimenTrader Titanic — Nasdaq", 12, 8, 16, Color.FromRgb(26, 73, 94), FontWeights.SemiBold);
-        AddText("QQQ within 3% of 252-day high in last 7 sessions AND Nasdaq New Lows > New Highs", 12, 29, 11, Color.FromRgb(78, 99, 108), FontWeights.Normal);
+        AddText("SentimenTrader Titanic — Nasdaq", 12, 8, 15, Color.FromRgb(26, 73, 94), FontWeights.SemiBold);
+        AddText("QQQ within 3% of 252-day high in last 7 sessions AND Nasdaq New Lows > New Highs", 12, 29, 10, Color.FromRgb(78, 99, 108), FontWeights.Normal);
 
         for (int tick = 0; tick < 5; tick++)
         {
@@ -398,7 +407,8 @@ internal sealed class TitanicChart : Border
         if (_cursorPinned || _rendered.Count == 0 || _width <= 0)
             return;
         double x = Math.Clamp(e.GetPosition(_canvas).X, _left, _left + _width);
-        int index = Math.Clamp((int)Math.Round((x - _left) / _width * (_rendered.Count - 1)), 0, _rendered.Count - 1);
+        int index = Math.Clamp((int)Math.Round((x - _left) / _width * _horizontalSlots),
+            0, _rendered.Count - 1);
         _cursorDate = _rendered[index].Date;
         DrawCursor();
         CursorDateChanged?.Invoke(_cursorDate.Value);
@@ -411,7 +421,7 @@ internal sealed class TitanicChart : Border
         if (!_cursorDate.HasValue || _rendered.Count == 0)
             return;
         int index = FindNearestIndex(_rendered, _cursorDate.Value);
-        double x = _left + _width * index / Math.Max(1, _rendered.Count - 1);
+        double x = _left + _width * index / _horizontalSlots;
         _cursorLine = new Line
         {
             X1 = x, X2 = x, Y1 = _top, Y2 = _top + _fullPlotHeight,
